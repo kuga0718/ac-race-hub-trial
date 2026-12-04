@@ -1,0 +1,13 @@
+{
+  "name": "ac-race-hub",
+  "version": "0.1.0",
+  "description": "Assetto Corsa Launcher & Multi-Rig Control Hub (Step 1 MVP)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test/verify.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

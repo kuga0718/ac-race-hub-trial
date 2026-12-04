@@ -1,0 +1,16 @@
+# Machine-specific local configs (keep personal paths/IPs out of Git)
+config.json
+agent-config.json
+
+# User-saved local presets & backups
+presets/
+*.bak
+*.hub-orig.bak
+
+# Build / dist / logs / OS junk
+dist/
+logs/
+*.log
+node_modules/
+.DS_Store
+Thumbs.db

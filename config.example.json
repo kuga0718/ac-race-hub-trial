@@ -1,0 +1,10 @@
+{
+  "port": 3000,
+  "acInstallDir": "",
+  "acDocumentsDir": "",
+  "assettoServerDir": "",
+  "playerName": "Driver 01",
+  "nationality": "Taiwan",
+  "defaultWeather": "3_clear",
+  "dryRun": false
+}
