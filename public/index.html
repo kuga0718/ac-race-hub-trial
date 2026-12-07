@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700;1,900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261207a" />
+  <link rel="stylesheet" href="/styles.css?v=20261208a" />
 </head>
 <body class="tab-drive-active">
   <header class="topbar">
@@ -163,6 +163,7 @@
         <div class="toggle-grid" style="margin-top:12px;">
           <label class="toggle-item"><span>載入完成自動跳過 Drive 選單直接開跑 (CSP Auto-Drive)</span><input type="checkbox" id="envAutoDrive" checked /></label>
         </div>
+        <div class="validation-box" id="driveTargetNotice"></div>
       </section>
     </div>
 
@@ -1098,6 +1099,9 @@
       <div>車輛：<strong id="dockCar">尚未選擇車輛</strong></div>
     </div>
     <div class="dock-actions">
+      <select class="select admin-only" id="driveTargetRig" title="選擇要啟動或關閉單機遊戲的在線機台">
+        <option value="__LOCAL__">🖥️ 主控本機</option>
+      </select>
       <select class="select admin-only" id="sessionMode">
         <option value="practice">單人練習 (Practice)</option>
         <option value="hotlap">計時賽 (Hotlap)</option>
@@ -1191,6 +1195,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/app.js?v=20261207a"></script>
+  <script src="/app.js?v=20261208a"></script>
 </body>
 </html>

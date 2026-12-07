@@ -1011,7 +1011,35 @@ function applyRigsList(rigs) {
     renderRigs();
     renderRaceRigs();
   }
+  populateDriveTargetRigSelect();
   updateFloatingRacePanel();
+}
+
+function populateDriveTargetRigSelect() {
+  const sel = $('driveTargetRig');
+  if (!sel) return;
+  const prev = sel.value;
+  const onlineRigs = (state.rigs || []).filter((r) => r.online);
+  if (!onlineRigs.length) {
+    sel.innerHTML = '<option value="__LOCAL__">🖥️ 主控本機</option>';
+    sel.value = '__LOCAL__';
+    return;
+  }
+  const opts = onlineRigs.map((r) => {
+    const icon = r.isLocal ? '🖥️' : '🏎️';
+    const stateTag = r.inGame ? ' · 遊戲中' : '';
+    return `<option value="${escapeHtml(r.rigId)}">${icon} ${escapeHtml(r.name)}${stateTag}</option>`;
+  });
+  if (onlineRigs.length >= 2) {
+    opts.push(`<option value="__ALL__">📡 全部在線機台 (${onlineRigs.length} 台)</option>`);
+  }
+  sel.innerHTML = opts.join('');
+  if (prev && [...sel.options].some((o) => o.value === prev)) {
+    sel.value = prev;
+  } else {
+    const localRig = onlineRigs.find((r) => r.isLocal);
+    sel.value = localRig ? localRig.rigId : onlineRigs[0].rigId;
+  }
 }
 
 function refreshRigTimerDisplays() {
@@ -2894,46 +2922,176 @@ async function saveSettings() {
   }
 }
 
-async function launchSelected() {
+function showDriveTargetNotice(type, html) {
+  const box = $('driveTargetNotice');
+  if (!box) return;
+  if (!html) {
+    box.className = 'validation-box';
+    box.innerHTML = '';
+    return;
+  }
+  box.className = `validation-box show ${type === 'ok' ? 'ok' : 'err'}`;
+  box.innerHTML = html;
+}
+
+async function launchSelected(force = false) {
   if (!state.selectedTrack || !state.selectedCar) {
     return showToast('請先選擇賽道與車輛！');
   }
+  showDriveTargetNotice('', '');
+  const targetVal = $('driveTargetRig') ? $('driveTargetRig').value : '__LOCAL__';
+  const onlineRigs = (state.rigs || []).filter((r) => r.online);
+  const wfxType = $('envWeatherFxType').value;
+  const commonEnv = {
+    trackId: state.selectedTrack.id,
+    trackConfig: state.selectedTrack.config,
+    trackName: state.selectedTrack.name,
+    sessionMode: $('sessionMode').value,
+    trackGrip: $('envTrackGrip').value,
+    weather: $('envStockWeather').value || '3_clear',
+    weatherFxType: wfxType !== '' ? Number(wfxType) : '',
+    weatherFxController: state.presetsData && state.presetsData.weatherFx ? state.presetsData.weatherFx.controller : '',
+    time: $('envTime').value || '13:00',
+    timeMult: Number($('envTimeMult').value) || 1,
+    ambientTemp: Number($('envAmbientTemp').value),
+    roadTemp: Number($('envRoadTemp').value),
+    windSpeedMin: Number($('envWindMin').value),
+    windSpeedMax: Number($('envWindMax').value),
+    autoDrive: $('envAutoDrive') ? $('envAutoDrive').checked : true
+  };
+
+  // Fallback to direct local /api/launch when no registered rig selected
+  const targetRigs = targetVal === '__ALL__'
+    ? onlineRigs
+    : onlineRigs.filter((r) => r.rigId === targetVal);
+
+  if (targetVal === '__LOCAL__' || !targetRigs.length) {
+    try {
+      const res = await api('/api/launch', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...commonEnv,
+          carId: state.selectedCar.id,
+          carName: state.selectedCar.name,
+          skinId: state.selectedSkin
+        })
+      });
+      showToast(res.simulated ? '已寫入 race.ini（模擬模式）' : '已啟動主控本機 Assetto Corsa！');
+      setTimeout(refreshStatus, 1500);
+    } catch (err) {
+      showToast(err.message);
+    }
+    return;
+  }
+
+  // Dispatch single-player launch to the chosen online rig(s) via RigManager
+  const assignments = targetRigs.map((r) => {
+    const a = state.rigAssignments[r.rigId] || {};
+    return {
+      rigId: r.rigId,
+      carId: state.selectedCar.id,
+      skinId: state.selectedSkin || '',
+      playerName: a.playerName || r.playerName || r.name,
+      profileId: a.profileId || ''
+    };
+  });
+
   try {
-    const wfxType = $('envWeatherFxType').value;
-    const res = await api('/api/launch', {
+    const targetLabel = targetRigs.length === 1 ? targetRigs[0].name : `${targetRigs.length} 台在線機台`;
+    showToast(`正在派發「${targetLabel}」啟動單機遊戲...`);
+    const res = await fetch('/api/rigs/launch-single', {
       method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        trackId: state.selectedTrack.id,
-        trackConfig: state.selectedTrack.config,
-        trackName: state.selectedTrack.name,
-        carId: state.selectedCar.id,
-        carName: state.selectedCar.name,
-        skinId: state.selectedSkin,
-        sessionMode: $('sessionMode').value,
-        trackGrip: $('envTrackGrip').value,
-        weather: $('envStockWeather').value || '3_clear',
-        weatherFxType: wfxType !== '' ? Number(wfxType) : '',
-        weatherFxController: state.presetsData && state.presetsData.weatherFx ? state.presetsData.weatherFx.controller : '',
-        time: $('envTime').value || '13:00',
-        timeMult: Number($('envTimeMult').value) || 1,
-        ambientTemp: Number($('envAmbientTemp').value),
-        roadTemp: Number($('envRoadTemp').value),
-        windSpeedMin: Number($('envWindMin').value),
-        windSpeedMax: Number($('envWindMax').value),
-        autoDrive: $('envAutoDrive') ? $('envAutoDrive').checked : true
+        ...commonEnv,
+        force: Boolean(force),
+        assignments
       })
     });
-    showToast(res.simulated ? '已寫入 race.ini（模擬模式）' : '已啟動 Assetto Corsa！');
+    const data = await res.json();
+    if (res.status === 401 && data && data.authRequired) {
+      showAuthOverlay('login', '此操作需要管理員權限，請先登入管理員帳號');
+      return showToast(data.error || '請先登入管理員');
+    }
+    if (res.status === 409 && data && data.validation) {
+      const missingLines = (data.validation.results || [])
+        .filter((x) => !x.ready)
+        .map((x) => `<div>✕ <strong>${escapeHtml(x.rigName)}</strong>：${escapeHtml((x.missing || []).join('、'))}</div>`)
+        .join('');
+      const hasSyncable = (data.validation.results || []).some((x) => {
+        if (!x.online) return false;
+        const rig = state.rigs.find((r) => r.rigId === x.rigId);
+        return !(rig && rig.isLocal) && (x.hasTrack === false || x.hasCar === false);
+      });
+      showDriveTargetNotice(
+        'err',
+        `<strong>⚠ 目標機台缺少所選賽道或車輛，已阻止啟動：</strong><div style="margin-top:6px;">${missingLines}</div>` +
+        `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">` +
+        (hasSyncable ? '<button type="button" class="btn btn-sm btn-gold" id="btnDriveSyncAndLaunch">⚡ 一鍵從主控同步補齊並啟動</button>' : '') +
+        '<button type="button" class="btn btn-sm" id="btnDriveForceLaunch">忽略檢查強制啟動</button>' +
+        '</div>'
+      );
+      const box = $('driveTargetNotice');
+      if (box) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const syncBtn = $('btnDriveSyncAndLaunch');
+      if (syncBtn) {
+        syncBtn.addEventListener('click', async () => {
+          syncBtn.disabled = true;
+          syncBtn.textContent = '正在同步模組到目標機台（可能需要數十秒）...';
+          try {
+            const syncRes = await api('/api/mods/sync-missing', {
+              method: 'POST',
+              body: JSON.stringify({
+                trackId: state.selectedTrack.id,
+                trackConfig: state.selectedTrack.config || '',
+                assignments
+              })
+            });
+            if (syncRes.ok) {
+              showToast('缺件已同步補齊，立即為機台啟動遊戲！');
+              await launchSelected(false);
+            } else {
+              showToast('部分模組同步未完成，請查看機台狀態');
+              syncBtn.disabled = false;
+              syncBtn.textContent = '⚡ 一鍵從主控同步補齊並啟動';
+            }
+          } catch (e) {
+            showToast(`同步失敗：${e.message}`);
+            syncBtn.disabled = false;
+            syncBtn.textContent = '⚡ 一鍵從主控同步補齊並啟動';
+          }
+        });
+      }
+      const forceBtn = $('btnDriveForceLaunch');
+      if (forceBtn) forceBtn.addEventListener('click', () => launchSelected(true));
+      return showToast('目標機台缺少賽道或車輛模組，可點一鍵同步補齊');
+    }
+    if (!res.ok) throw new Error(data.error || '啟動失敗');
+    const okCount = (data.results || []).filter((r) => r.ok).length;
+    const total = (data.results || []).length;
+    showDriveTargetNotice('ok', `✓ 已成功啟動 <strong>${escapeHtml(targetLabel)}</strong>（${okCount} / ${total} 成功）`);
+    showToast(`✓ 已啟動「${targetLabel}」單機駕駛（${okCount} / ${total}）`);
     setTimeout(refreshStatus, 1500);
   } catch (err) {
-    showToast(err.message);
+    showToast(`啟動失敗：${err.message}`);
   }
 }
 
 async function killRunningGame() {
+  const targetVal = $('driveTargetRig') ? $('driveTargetRig').value : '__LOCAL__';
+  const onlineRigs = (state.rigs || []).filter((r) => r.online);
   try {
-    await api('/api/kill', { method: 'POST' });
-    showToast('已送出強制關閉指令');
+    if (targetVal === '__ALL__' && onlineRigs.length) {
+      await api('/api/rigs/kill', { method: 'POST', body: JSON.stringify({ all: true }) });
+      showToast(`已送出強制關閉指令給全部 ${onlineRigs.length} 台在線機台`);
+    } else if (targetVal !== '__LOCAL__' && onlineRigs.some((r) => r.rigId === targetVal)) {
+      const target = onlineRigs.find((r) => r.rigId === targetVal);
+      await api('/api/rigs/kill', { method: 'POST', body: JSON.stringify({ rigIds: [targetVal] }) });
+      showToast(`已送出強制關閉指令給「${target ? target.name : targetVal}」`);
+    } else {
+      await api('/api/kill', { method: 'POST' });
+      showToast('已送出強制關閉指令');
+    }
     setTimeout(refreshStatus, 1000);
   } catch (err) {
     showToast(err.message);
@@ -3366,7 +3524,7 @@ function bindEvents() {
     if (e.key === 'Escape') hideAuthOverlay();
   });
   $('btnRescan').addEventListener('click', rescanAssets);
-  $('btnLaunch').addEventListener('click', launchSelected);
+  $('btnLaunch').addEventListener('click', () => launchSelected(false));
   $('btnKill').addEventListener('click', killRunningGame);
 }
 

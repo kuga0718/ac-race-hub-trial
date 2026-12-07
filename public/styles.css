@@ -853,6 +853,7 @@ body.tab-drive-active .dock {
 }
 
 .dock-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.dock-actions #driveTargetRig { max-width: 240px; }
 .dock .btn-gold { min-height: 48px; padding: 0 30px; font-size: 16px; letter-spacing: 0.6px; }
 
 /* ---------- Modal ---------- */
@@ -1495,8 +1496,8 @@ body.tab-drive-active .dock {
   .dock-summary { gap: 18px; }
   .dock-summary > div { flex: 1; }
   .dock-summary strong { max-width: none; font-size: 14px; }
-  .dock-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
-  .dock-actions .select { min-width: 0; }
+  .dock-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+  .dock-actions .select { min-width: 0; max-width: none; }
   .dock .btn-gold { min-height: 44px; padding: 0 22px; font-size: 15px; }
 
   .floating-rc { left: 12px; right: 12px; width: auto; bottom: calc(16px + var(--safe-b)); }
