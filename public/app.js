@@ -13,12 +13,15 @@ const state = {
   modsData: null,
   replays: [],
   rigs: [],
+  rigProfiles: [],
   masterWsUrls: [],
   lanIpOptions: [],
   selectedRigIds: new Set(),
-  rigAssignments: {}, // rigId -> { carId, skinId, playerName }
+  rigAssignments: {}, // rigId -> { carId, skinId, playerName, profileId, ballast, restrictor }
   raceCarPool: [], // [{ carId, skinId, slots }]
   raceState: null,
+  recordsLaps: null,
+  recordsRaces: null,
   cspData: null,
   authStatus: null,
   appBooted: false,
@@ -82,6 +85,7 @@ function switchTab(tabName) {
   });
   if (tabName === 'rigs') loadRigs();
   if (tabName === 'race') loadRaceStatus();
+  if (tabName === 'records') loadRecords();
   if (tabName === 'presets') loadPresets();
   if (tabName === 'csp') loadCspSettings();
   if (tabName === 'mods') loadMods();
@@ -388,22 +392,77 @@ function setSlider(sliderId, valId, num) {
   $(valId).textContent = `${Math.round(Number(num) * 100)}%`;
 }
 
+function collectVideoPayload() {
+  return {
+    width: Number($('vidWidth').value),
+    height: Number($('vidHeight').value),
+    aaSamples: Number($('vidAA').value),
+    anisotropic: Number($('vidAniso').value),
+    shadowMapSize: Number($('vidShadow').value),
+    worldDetail: Number($('vidWorld').value),
+    ppFilter: $('vidPpFilter').value,
+    fullscreen: $('vidFullscreen').checked,
+    vsync: $('vidVsync').checked,
+    ppEnabled: $('vidPpEnabled').checked
+  };
+}
+
+function collectControlsPayload() {
+  return {
+    inputMethod: $('ctlInputMethod').value,
+    lock: Number($('ctlLock').value),
+    ffGain: Number($('ctlFfGain').value),
+    minFf: Number($('ctlMinFf').value),
+    curbs: Number($('ctlCurbs').value),
+    road: Number($('ctlRoad').value),
+    slips: Number($('ctlSlips').value),
+    abs: Number($('ctlAbs').value)
+  };
+}
+
+function collectAssistsPayload() {
+  return {
+    autoShifter: $('astAutoShifter').checked,
+    autoClutch: $('astAutoClutch').checked,
+    autoBlip: $('astAutoBlip').checked,
+    autoBrake: $('astAutoBrake').checked,
+    idealLine: $('astIdealLine').checked,
+    tyreBlankets: $('astTyreBlankets').checked,
+    abs: Number($('astAbs').value),
+    tractionControl: Number($('astTc').value),
+    stabilityControl: Number($('astStability').value),
+    damage: Number($('astDamage').value),
+    fuelRate: Number($('astFuel').value),
+    tyreWear: Number($('astTyreWear').value)
+  };
+}
+
+async function syncPresetToAllRigs(kind) {
+  const payload = { all: true };
+  let label = '';
+  if (kind === 'video') { payload.video = collectVideoPayload(); label = '畫質設定'; }
+  else if (kind === 'controls') { payload.controls = collectControlsPayload(); label = '方向盤力回饋 (FFB)'; }
+  else if (kind === 'assists') { payload.assists = collectAssistsPayload(); label = '駕駛輔助設定'; }
+  else return;
+  try {
+    const res = await api('/api/rigs/apply-preset', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const okCount = (res.results || []).filter((r) => r.ok).length;
+    const total = (res.results || []).length;
+    if (Array.isArray(res.rigs)) applyRigsList(res.rigs);
+    showToast(`已將「${label}」同步至 ${okCount} / ${total} 台在線機台！`);
+  } catch (err) {
+    showToast(`同步失敗：${err.message}`);
+  }
+}
+
 async function saveVideoSettings() {
   try {
     await api('/api/settings/video', {
       method: 'POST',
-      body: JSON.stringify({
-        width: Number($('vidWidth').value),
-        height: Number($('vidHeight').value),
-        aaSamples: Number($('vidAA').value),
-        anisotropic: Number($('vidAniso').value),
-        shadowMapSize: Number($('vidShadow').value),
-        worldDetail: Number($('vidWorld').value),
-        ppFilter: $('vidPpFilter').value,
-        fullscreen: $('vidFullscreen').checked,
-        vsync: $('vidVsync').checked,
-        ppEnabled: $('vidPpEnabled').checked
-      })
+      body: JSON.stringify(collectVideoPayload())
     });
     showToast('已寫入畫質設定 (video.ini)');
   } catch (err) {
@@ -415,16 +474,7 @@ async function saveControlsSettings() {
   try {
     await api('/api/settings/controls', {
       method: 'POST',
-      body: JSON.stringify({
-        inputMethod: $('ctlInputMethod').value,
-        lock: Number($('ctlLock').value),
-        ffGain: Number($('ctlFfGain').value),
-        minFf: Number($('ctlMinFf').value),
-        curbs: Number($('ctlCurbs').value),
-        road: Number($('ctlRoad').value),
-        slips: Number($('ctlSlips').value),
-        abs: Number($('ctlAbs').value)
-      })
+      body: JSON.stringify(collectControlsPayload())
     });
     showToast('已寫入方向盤與力回饋設定 (controls.ini)');
   } catch (err) {
@@ -436,20 +486,7 @@ async function saveAssistsSettings() {
   try {
     await api('/api/settings/assists', {
       method: 'POST',
-      body: JSON.stringify({
-        autoShifter: $('astAutoShifter').checked,
-        autoClutch: $('astAutoClutch').checked,
-        autoBlip: $('astAutoBlip').checked,
-        autoBrake: $('astAutoBrake').checked,
-        idealLine: $('astIdealLine').checked,
-        tyreBlankets: $('astTyreBlankets').checked,
-        abs: Number($('astAbs').value),
-        tractionControl: Number($('astTc').value),
-        stabilityControl: Number($('astStability').value),
-        damage: Number($('astDamage').value),
-        fuelRate: Number($('astFuel').value),
-        tyreWear: Number($('astTyreWear').value)
-      })
+      body: JSON.stringify(collectAssistsPayload())
     });
     showToast('已寫入駕駛輔助設定 (assists.ini)');
   } catch (err) {
@@ -892,6 +929,21 @@ function connectUiWebSocket() {
           applyRigsList(msg.rigs);
         } else if (msg.type === 'race_state' && msg.race) {
           applyRaceState(msg.race);
+        } else if (msg.type === 'rig_timer_alert') {
+          const who = msg.playerName ? `${msg.rigName} (${msg.playerName})` : msg.rigName;
+          if (msg.level === 'expired') {
+            showToast(`⏰ 時間到！${who} 體驗時間已結束${msg.autoKill ? '（已自動關閉遊戲）' : ''}`);
+          } else {
+            showToast(`⚠ 提醒：${who} 體驗時間剩餘不到 5 分鐘！`);
+          }
+        } else if (msg.type === 'records_update') {
+          if (msg.kind === 'lap' && msg.isTrackRecord && msg.record) {
+            showToast(`🏆 新最速紀錄！${msg.record.driverName} — ${formatLapMs(msg.record.lapTimeMs)}`);
+          }
+          const activeTabBtn = $('mainNav') && $('mainNav').querySelector('.nav-tab.active');
+          if (activeTabBtn && activeTabBtn.dataset.tab === 'records') {
+            loadRecords();
+          }
         }
       } catch {}
     };
@@ -938,13 +990,107 @@ function applyRigsList(rigs) {
       state.rigAssignments[r.rigId] = {
         carId: defCar ? defCar.id : '',
         skinId: defCar ? defCar.defaultSkin : '',
-        playerName: r.playerName || r.name
+        playerName: r.playerName || r.name,
+        profileId: r.activeProfile || '',
+        ballast: 0,
+        restrictor: 0
       };
+    } else if (r.activeProfile && !state.rigAssignments[r.rigId].profileId) {
+      state.rigAssignments[r.rigId].profileId = r.activeProfile;
     }
   }
-  renderRigs();
-  renderRaceRigs();
+  const activeEl = document.activeElement;
+  const typingInRigCard = Boolean(
+    activeEl &&
+    activeEl.matches &&
+    activeEl.matches('[data-rig-player], [data-rc-rig-player], [data-rc-rig-ballast], [data-rc-rig-restrictor]')
+  );
+  if (typingInRigCard) {
+    refreshRigTimerDisplays();
+  } else {
+    renderRigs();
+    renderRaceRigs();
+  }
   updateFloatingRacePanel();
+}
+
+function refreshRigTimerDisplays() {
+  for (const r of state.rigs || []) {
+    const t = r.timer || {};
+    let rem = Number(t.remainingSeconds || 0);
+    if (t.active && !t.paused && !t.expired && t.endAt) {
+      rem = Math.max(0, Math.ceil((Date.parse(t.endAt) - Date.now()) / 1000));
+    }
+    const clockEls = document.querySelectorAll(`[data-rig-timer-clock="${CSS.escape(r.rigId)}"]`);
+    clockEls.forEach((el) => {
+      if (!t.active) el.textContent = '--:--';
+      else if (t.expired || rem <= 0) el.textContent = '⏰ 時間到';
+      else el.textContent = `${formatCountdown(rem)}${t.paused ? ' (暫停)' : ''}`;
+    });
+  }
+}
+
+function populateRigProfilesDropdown() {
+  const sel = $('rigAllProfileSelect');
+  if (!sel || !state.rigProfiles.length) return;
+  const prev = sel.value;
+  sel.innerHTML = '<option value="">選擇駕駛難度預設...</option>' +
+    state.rigProfiles.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+  if (prev && state.rigProfiles.some((p) => p.id === prev)) sel.value = prev;
+}
+
+function formatCountdown(totalSec) {
+  const s = Math.max(0, Math.floor(Number(totalSec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+}
+
+async function renameRigPlayer(rigId, playerName) {
+  const clean = String(playerName || '').trim();
+  if (!clean) return showToast('請輸入要更改的遊戲內使用者名稱');
+  try {
+    const res = await api('/api/rigs/rename', {
+      method: 'POST',
+      body: JSON.stringify({ rigId, playerName: clean })
+    });
+    state.rigAssignments[rigId] = { ...(state.rigAssignments[rigId] || {}), playerName: res.playerName };
+    if (Array.isArray(res.rigs)) applyRigsList(res.rigs);
+    showToast(`✓ 已更改機台遊戲顯示名稱為「${res.playerName}」`);
+  } catch (err) {
+    showToast(`改名失敗：${err.message}`);
+  }
+}
+
+async function applyProfileToRigs(rigIds, profileId, all = false) {
+  if (!profileId) return showToast('請先選擇要套用的駕駛難度預設');
+  try {
+    const res = await api('/api/rigs/apply-preset', {
+      method: 'POST',
+      body: JSON.stringify(all ? { all: true, profileId } : { rigIds, profileId })
+    });
+    const okCount = (res.results || []).filter((r) => r.ok).length;
+    const total = (res.results || []).length;
+    const prof = state.rigProfiles.find((p) => p.id === profileId);
+    if (Array.isArray(res.rigs)) applyRigsList(res.rigs);
+    showToast(`已套用「${prof ? prof.shortName : profileId}」至 ${okCount} / ${total} 台機台！`);
+  } catch (err) {
+    showToast(`套用失敗：${err.message}`);
+  }
+}
+
+async function sendRigTimer(rigId, payload) {
+  try {
+    const res = await api('/api/rigs/timer', {
+      method: 'POST',
+      body: JSON.stringify({ rigId, ...payload })
+    });
+    if (Array.isArray(res.rigs)) applyRigsList(res.rigs);
+  } catch (err) {
+    showToast(`計時器操作失敗：${err.message}`);
+  }
 }
 
 function populateServerIpSelect(options) {
@@ -970,6 +1116,10 @@ async function loadRigs() {
   try {
     const data = await api('/api/rigs');
     state.masterWsUrls = data.masterWsUrls || [];
+    if (Array.isArray(data.profiles) && data.profiles.length) {
+      state.rigProfiles = data.profiles;
+      populateRigProfilesDropdown();
+    }
     if (Array.isArray(data.lanIpOptions) && data.lanIpOptions.length) {
       populateServerIpSelect(data.lanIpOptions);
     }
@@ -1050,6 +1200,21 @@ function renderRigs() {
       ? skins.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('')
       : '<option value="">預設塗裝</option>';
 
+    const profileOptionsHtml = '<option value="">-- 選擇駕駛難度預設 --</option>' +
+      (state.rigProfiles || []).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+    const activeProfObj = (state.rigProfiles || []).find((p) => p.id === r.activeProfile);
+    const activeProfLabel = activeProfObj ? activeProfObj.shortName : (r.activeProfile === 'custom' ? '自訂設定' : '未套用');
+
+    const t = r.timer || {};
+    let remSec = Number(t.remainingSeconds || 0);
+    if (t.active && !t.paused && !t.expired && t.endAt) {
+      remSec = Math.max(0, Math.ceil((Date.parse(t.endAt) - Date.now()) / 1000));
+    }
+    const timerClass = !t.active ? '' : ((t.expired || remSec <= 0) ? 'timer-expired' : (remSec <= 300 ? 'timer-warn' : ''));
+    const timerClockText = !t.active
+      ? '--:--'
+      : ((t.expired || remSec <= 0) ? '⏰ 時間到' : `${formatCountdown(remSec)}${t.paused ? ' (暫停)' : ''}`);
+
     return `
       <div class="rig-card ${checked ? 'selected' : ''} ${r.online ? '' : 'offline'}" data-rig-card="${escapeHtml(r.rigId)}">
         <div class="rig-head">
@@ -1061,13 +1226,39 @@ function renderRigs() {
         </div>
         <div class="rig-meta">
           IP：${escapeHtml(r.ip || '未知')} · GUID：${escapeHtml(r.steamGuid || '未偵測')}<br />
+          遊戲名稱：<strong>${escapeHtml(r.playerName || r.name)}</strong> · 難度預設：<strong>${escapeHtml(activeProfLabel)}</strong><br />
           本機資產：${r.trackCount} 賽道 / ${r.carCount} 車輛
           ${r.lastSession ? `<br />最近派發：${escapeHtml(r.lastSession.mode)} · ${escapeHtml(r.lastSession.carId || '')}` : ''}
         </div>
         <div class="rig-assign">
-          <input class="input" data-rig-player="${escapeHtml(r.rigId)}" value="${escapeHtml(assign.playerName || r.name)}" placeholder="車手顯示名稱" />
+          <div class="rig-inline-row">
+            <input class="input" data-rig-player="${escapeHtml(r.rigId)}" value="${escapeHtml(assign.playerName || r.playerName || r.name)}" placeholder="遊戲內顯示使用者名稱" />
+            <button type="button" class="btn btn-sm btn-gold" data-rig-rename="${escapeHtml(r.rigId)}" title="立即更改此機台遊戲顯示名稱並持久化儲存">💾 改名</button>
+          </div>
+          <div class="rig-inline-row">
+            <select class="select" data-rig-profile="${escapeHtml(r.rigId)}">${profileOptionsHtml}</select>
+            <button type="button" class="btn btn-sm" data-rig-apply-profile="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'} title="立即遠端寫入此機台的輔助與方向盤力回饋設定">套用</button>
+          </div>
           <select class="select" data-rig-car="${escapeHtml(r.rigId)}">${carOptionsHtml}</select>
           <select class="select" data-rig-skin="${escapeHtml(r.rigId)}">${skinOptionsHtml}</select>
+        </div>
+        <div class="rig-timer-box ${timerClass}">
+          <div class="rig-timer-head">
+            <span style="font-size:12px;font-weight:700;color:var(--muted);">⏱ 體驗倒數計時</span>
+            <span class="rig-timer-clock" data-rig-timer-clock="${escapeHtml(r.rigId)}">${timerClockText}</span>
+          </div>
+          <div class="rig-timer-btns">
+            <button type="button" class="btn btn-sm" data-timer-start="${escapeHtml(r.rigId)}" data-timer-min="15">15分</button>
+            <button type="button" class="btn btn-sm" data-timer-start="${escapeHtml(r.rigId)}" data-timer-min="30">30分</button>
+            <button type="button" class="btn btn-sm" data-timer-start="${escapeHtml(r.rigId)}" data-timer-min="60">60分</button>
+            <button type="button" class="btn btn-sm btn-ok" data-timer-add="${escapeHtml(r.rigId)}" data-timer-min="15">+15分</button>
+            ${t.active ? `<button type="button" class="btn btn-sm" data-timer-pause="${escapeHtml(r.rigId)}" data-timer-paused="${t.paused ? '1' : '0'}">${t.paused ? '繼續' : '暫停'}</button>` : ''}
+            ${t.active ? `<button type="button" class="btn btn-sm btn-danger" data-timer-clear="${escapeHtml(r.rigId)}">清除</button>` : ''}
+          </div>
+          <label class="rig-timer-opt">
+            <span>時間到自動關閉此機台遊戲</span>
+            <input type="checkbox" data-timer-autokill="${escapeHtml(r.rigId)}" ${t.autoKill ? 'checked' : ''} />
+          </label>
         </div>
         <div class="rig-actions">
           <button class="btn btn-sm" data-rig-rescan="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'}>重掃資產</button>
@@ -1083,8 +1274,10 @@ function renderRigs() {
     const assign = state.rigAssignments[r.rigId] || {};
     const carSel = grid.querySelector(`[data-rig-car="${CSS.escape(r.rigId)}"]`);
     const skinSel = grid.querySelector(`[data-rig-skin="${CSS.escape(r.rigId)}"]`);
+    const profSel = grid.querySelector(`[data-rig-profile="${CSS.escape(r.rigId)}"]`);
     if (carSel && assign.carId) carSel.value = assign.carId;
     if (skinSel && assign.skinId) skinSel.value = assign.skinId;
+    if (profSel) profSel.value = assign.profileId || r.activeProfile || '';
   });
 
   grid.querySelectorAll('[data-rig-check]').forEach((cb) => {
@@ -1101,6 +1294,65 @@ function renderRigs() {
     inp.addEventListener('input', () => {
       const id = inp.dataset.rigPlayer;
       state.rigAssignments[id] = { ...(state.rigAssignments[id] || {}), playerName: inp.value };
+    });
+    inp.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        renameRigPlayer(inp.dataset.rigPlayer, inp.value);
+      }
+    });
+  });
+
+  grid.querySelectorAll('[data-rig-rename]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.rigRename;
+      const inp = grid.querySelector(`[data-rig-player="${CSS.escape(id)}"]`);
+      renameRigPlayer(id, inp ? inp.value : '');
+    });
+  });
+
+  grid.querySelectorAll('[data-rig-profile]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const id = sel.dataset.rigProfile;
+      state.rigAssignments[id] = { ...(state.rigAssignments[id] || {}), profileId: sel.value };
+    });
+  });
+
+  grid.querySelectorAll('[data-rig-apply-profile]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.rigApplyProfile;
+      const sel = grid.querySelector(`[data-rig-profile="${CSS.escape(id)}"]`);
+      applyProfileToRigs([id], sel ? sel.value : '');
+    });
+  });
+
+  grid.querySelectorAll('[data-timer-start]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.timerStart;
+      const ak = grid.querySelector(`[data-timer-autokill="${CSS.escape(id)}"]`);
+      sendRigTimer(id, { action: 'start', minutes: Number(btn.dataset.timerMin) || 30, autoKill: Boolean(ak && ak.checked) });
+    });
+  });
+  grid.querySelectorAll('[data-timer-add]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.timerAdd;
+      const ak = grid.querySelector(`[data-timer-autokill="${CSS.escape(id)}"]`);
+      sendRigTimer(id, { action: 'add', addMinutes: Number(btn.dataset.timerMin) || 15, autoKill: Boolean(ak && ak.checked) });
+    });
+  });
+  grid.querySelectorAll('[data-timer-pause]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.timerPause;
+      const paused = btn.dataset.timerPaused === '1';
+      sendRigTimer(id, { action: paused ? 'resume' : 'pause' });
+    });
+  });
+  grid.querySelectorAll('[data-timer-clear]').forEach((btn) => {
+    btn.addEventListener('click', () => sendRigTimer(btn.dataset.timerClear, { action: 'clear' }));
+  });
+  grid.querySelectorAll('[data-timer-autokill]').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      sendRigTimer(cb.dataset.timerAutokill, { action: 'toggle_autokill', autoKill: cb.checked });
     });
   });
 
@@ -1184,7 +1436,10 @@ function getSelectedRigAssignments(onlyOnline = true) {
       rigId,
       carId: a.carId || (fallbackCar ? fallbackCar.id : ''),
       skinId: a.skinId || (fallbackCar ? fallbackCar.defaultSkin : ''),
-      playerName: a.playerName || ''
+      playerName: a.playerName || '',
+      profileId: a.profileId || '',
+      ballast: Number(a.ballast || 0),
+      restrictor: Number(a.restrictor || 0)
     };
   });
 }
@@ -1731,6 +1986,8 @@ function renderRaceRigs() {
     const skinOptionsHtml = skins.length
       ? skins.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('')
       : '<option value="">預設塗裝</option>';
+    const profileOptionsHtml = '<option value="">-- 駕駛難度 (不變更) --</option>' +
+      (state.rigProfiles || []).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.shortName)}</option>`).join('');
 
     return `
       <div class="rig-card ${checked ? 'selected' : ''} ${r.online ? '' : 'offline'}">
@@ -1745,9 +2002,23 @@ function renderRaceRigs() {
           IP：${escapeHtml(r.ip || '未知')} · 資產：${r.trackCount} 賽道 / ${r.carCount} 車輛
         </div>
         <div class="rig-assign">
-          <input class="input" data-rc-rig-player="${escapeHtml(r.rigId)}" value="${escapeHtml(assign.playerName || r.name)}" placeholder="車手顯示名稱" />
+          <div class="rig-inline-row">
+            <input class="input" data-rc-rig-player="${escapeHtml(r.rigId)}" value="${escapeHtml(assign.playerName || r.playerName || r.name)}" placeholder="遊戲內車手顯示名稱" />
+            <button type="button" class="btn btn-sm" data-rc-rig-rename="${escapeHtml(r.rigId)}" title="立即持久化更改此機台遊戲顯示名稱">💾 改名</button>
+          </div>
           <select class="select" data-rc-rig-car="${escapeHtml(r.rigId)}" ${visibleCars.length ? '' : 'disabled'}>${carOptionsHtml}</select>
           <select class="select" data-rc-rig-skin="${escapeHtml(r.rigId)}" ${visibleCars.length ? '' : 'disabled'}>${skinOptionsHtml}</select>
+          <select class="select" data-rc-rig-profile="${escapeHtml(r.rigId)}" title="進房時自動套用此機台駕駛輔助與力回饋難度">${profileOptionsHtml}</select>
+          <div class="rig-bop-row">
+            <label class="rig-bop-cell">
+              <span>配重kg</span>
+              <input class="input" type="number" min="0" max="250" step="5" data-rc-rig-ballast="${escapeHtml(r.rigId)}" value="${Number(assign.ballast || 0)}" title="幫高手增加配重 (0~250 kg)" />
+            </label>
+            <label class="rig-bop-cell">
+              <span>限馬力%</span>
+              <input class="input" type="number" min="0" max="100" step="5" data-rc-rig-restrictor="${escapeHtml(r.rigId)}" value="${Number(assign.restrictor || 0)}" title="進氣限制百分比 (0~100%)" />
+            </label>
+          </div>
         </div>
         <div class="rig-actions">
           <button class="btn btn-sm btn-ok" data-rc-rig-join="${escapeHtml(r.rigId)}" ${r.online && raceRunning && visibleCars.length ? '' : 'disabled'} title="${raceRunning ? '立即派發此機台加入目前房間' : '請先啟動伺服器'}">＋ 加入房間</button>
@@ -1761,8 +2032,10 @@ function renderRaceRigs() {
     const assign = state.rigAssignments[r.rigId] || {};
     const carSel = grid.querySelector(`[data-rc-rig-car="${CSS.escape(r.rigId)}"]`);
     const skinSel = grid.querySelector(`[data-rc-rig-skin="${CSS.escape(r.rigId)}"]`);
+    const profSel = grid.querySelector(`[data-rc-rig-profile="${CSS.escape(r.rigId)}"]`);
     if (carSel && assign.carId && allowedSet.has(assign.carId)) carSel.value = assign.carId;
     if (skinSel && assign.skinId) skinSel.value = assign.skinId;
+    if (profSel) profSel.value = assign.profileId || r.activeProfile || '';
   });
 
   grid.querySelectorAll('[data-rc-rig-check]').forEach((cb) => {
@@ -1779,6 +2052,41 @@ function renderRaceRigs() {
     inp.addEventListener('input', () => {
       const id = inp.dataset.rcRigPlayer;
       state.rigAssignments[id] = { ...(state.rigAssignments[id] || {}), playerName: inp.value };
+    });
+    inp.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        renameRigPlayer(inp.dataset.rcRigPlayer, inp.value);
+      }
+    });
+  });
+
+  grid.querySelectorAll('[data-rc-rig-rename]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.rcRigRename;
+      const inp = grid.querySelector(`[data-rc-rig-player="${CSS.escape(id)}"]`);
+      renameRigPlayer(id, inp ? inp.value : '');
+    });
+  });
+
+  grid.querySelectorAll('[data-rc-rig-profile]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const id = sel.dataset.rcRigProfile;
+      state.rigAssignments[id] = { ...(state.rigAssignments[id] || {}), profileId: sel.value };
+    });
+  });
+
+  grid.querySelectorAll('[data-rc-rig-ballast]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const id = inp.dataset.rcRigBallast;
+      state.rigAssignments[id] = { ...(state.rigAssignments[id] || {}), ballast: Math.max(0, Math.min(250, Number(inp.value) || 0)) };
+    });
+  });
+
+  grid.querySelectorAll('[data-rc-rig-restrictor]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      const id = inp.dataset.rcRigRestrictor;
+      state.rigAssignments[id] = { ...(state.rigAssignments[id] || {}), restrictor: Math.max(0, Math.min(100, Number(inp.value) || 0)) };
     });
   });
 
@@ -1827,7 +2135,8 @@ async function joinRigToRace(rigIds) {
       rigId,
       carId,
       skinId: a.skinId || '',
-      playerName: a.playerName || ''
+      playerName: a.playerName || '',
+      profileId: a.profileId || ''
     };
   });
 
@@ -1954,6 +2263,14 @@ async function startRaceServer(autoJoinRigs) {
         raceLaps: Number($('rcRaceLaps').value) || 0,
         raceMinutes: Number($('rcRaceMin').value) || 0,
         raceWaitTime: Number($('rcRaceWaitTime') ? $('rcRaceWaitTime').value : 15) || 15,
+        damageMultiplier: $('rcDamageRate') ? Number($('rcDamageRate').value) : 0,
+        tyreWearRate: $('rcTyreWearRate') ? Number($('rcTyreWearRate').value) : 100,
+        fuelRate: $('rcFuelRate') ? Number($('rcFuelRate').value) : 100,
+        startRule: $('rcStartRule') ? Number($('rcStartRule').value) : 1,
+        reversedGridPositions: $('rcReversedGrid') ? Number($('rcReversedGrid').value) : 0,
+        absAllowed: $('rcAbsAllowed') ? Number($('rcAbsAllowed').value) : 1,
+        tcAllowed: $('rcTcAllowed') ? Number($('rcTcAllowed').value) : 1,
+        stabilityAllowed: $('rcStabilityAllowed') ? Number($('rcStabilityAllowed').value) === 1 : true,
         time: $('rcStartTime').value || '14:00',
         enableWeatherFx: $('rcEnableWfx').checked,
         weatherFxType: Number($('rcStartWeather').value),
@@ -2980,6 +3297,34 @@ function bindEvents() {
     $('rcRawCmd').value = '';
   });
 
+  // Historical Lap Records & Race Results events
+  if ($('btnRefreshRecords')) $('btnRefreshRecords').addEventListener('click', loadRecords);
+  if ($('btnExportLapsCsv')) {
+    $('btnExportLapsCsv').addEventListener('click', () => {
+      const qs = new URLSearchParams({
+        type: 'laps',
+        trackKey: $('recTrackFilter') ? $('recTrackFilter').value : '',
+        carId: $('recCarFilter') ? $('recCarFilter').value : ''
+      });
+      window.location.href = `/api/records/export?${qs.toString()}`;
+    });
+  }
+  if ($('recLapSearch')) $('recLapSearch').addEventListener('input', debounce(loadLapRecords));
+  if ($('recTrackFilter')) $('recTrackFilter').addEventListener('change', loadLapRecords);
+  if ($('recCarFilter')) $('recCarFilter').addEventListener('change', loadLapRecords);
+  if ($('btnSaveCurrentRaceResult')) $('btnSaveCurrentRaceResult').addEventListener('click', saveCurrentRaceResult);
+
+  // Batch preset / difficulty profile sync buttons
+  if ($('btnApplyProfileToAllRigs')) {
+    $('btnApplyProfileToAllRigs').addEventListener('click', () => {
+      const profId = $('rigAllProfileSelect') ? $('rigAllProfileSelect').value : '';
+      applyProfileToRigs([], profId, true);
+    });
+  }
+  if ($('btnSyncVideoToRigs')) $('btnSyncVideoToRigs').addEventListener('click', () => syncPresetToAllRigs('video'));
+  if ($('btnSyncControlsToRigs')) $('btnSyncControlsToRigs').addEventListener('click', () => syncPresetToAllRigs('controls'));
+  if ($('btnSyncAssistsToRigs')) $('btnSyncAssistsToRigs').addEventListener('click', () => syncPresetToAllRigs('assists'));
+
   // Global actions
   $('btnSettings').addEventListener('click', openSettings);
   $('btnCloseSettings').addEventListener('click', () => $('settingsModal').classList.remove('open'));
@@ -3025,17 +3370,200 @@ function bindEvents() {
   $('btnKill').addEventListener('click', killRunningGame);
 }
 
+/* ==================== Historical Lap Records & Race Results ==================== */
+function formatIsoShort(iso) {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  } catch {
+    return String(iso).slice(0, 16);
+  }
+}
+
+async function loadLapRecords() {
+  try {
+    const qs = new URLSearchParams();
+    const trackKey = $('recTrackFilter') ? $('recTrackFilter').value : '';
+    const carId = $('recCarFilter') ? $('recCarFilter').value : '';
+    const search = $('recLapSearch') ? $('recLapSearch').value.trim() : '';
+    if (trackKey) qs.set('trackKey', trackKey);
+    if (carId) qs.set('carId', carId);
+    if (search) qs.set('search', search);
+    const data = await api(`/api/records/laps?${qs.toString()}`);
+    state.recordsLaps = data;
+
+    const trackSel = $('recTrackFilter');
+    if (trackSel && Array.isArray(data.tracks)) {
+      const prev = trackSel.value;
+      trackSel.innerHTML = '<option value="">全部賽道</option>' +
+        data.tracks.map((t) => `<option value="${escapeHtml(t.key)}">${escapeHtml(t.name)}</option>`).join('');
+      if (prev && data.tracks.some((t) => t.key === prev)) trackSel.value = prev;
+    }
+    const carSel = $('recCarFilter');
+    if (carSel && Array.isArray(data.cars)) {
+      const prev = carSel.value;
+      carSel.innerHTML = '<option value="">全部車輛</option>' +
+        data.cars.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+      if (prev && data.cars.some((c) => c.id === prev)) carSel.value = prev;
+    }
+    renderLapRecords();
+  } catch (err) {
+    showToast(`讀取最速圈榜失敗：${err.message}`);
+  }
+}
+
+function renderLapRecords() {
+  const tbody = $('recLapsBody');
+  if (!tbody) return;
+  const laps = (state.recordsLaps && state.recordsLaps.laps) || [];
+  if (!laps.length) {
+    tbody.innerHTML = '<tr><td colspan="8" style="color:var(--muted);text-align:center;padding:18px;">尚無有效單圈紀錄（多人房間跑完有效無切彎圈數後將自動寫入）</td></tr>';
+    return;
+  }
+  const guest = isGuestMode();
+  tbody.innerHTML = laps.map((l) => `
+    <tr>
+      <td><strong>P${l.rank}</strong></td>
+      <td><strong>${escapeHtml(l.driverName)}</strong></td>
+      <td>${escapeHtml(l.trackName || l.trackKey)}</td>
+      <td>${escapeHtml(l.carName || l.carId)}</td>
+      <td style="font-family:var(--font-mono);font-weight:700;color:var(--gold);">${escapeHtml(l.lapTimeFormatted)}</td>
+      <td>${escapeHtml(l.sessionTypeName || 'Practice')}</td>
+      <td style="font-size:12px;color:var(--muted);">${escapeHtml(formatIsoShort(l.recordedAt))}</td>
+      <td class="admin-only">
+        ${guest ? '' : `<button class="btn btn-sm btn-danger" data-rec-del-lap="${escapeHtml(l.id)}">刪除</button>`}
+      </td>
+    </tr>
+  `).join('');
+
+  tbody.querySelectorAll('[data-rec-del-lap]').forEach((btn) => {
+    btn.addEventListener('click', () => deleteRecordItem('lap', btn.dataset.recDelLap));
+  });
+}
+
+function buildRaceResultShareText(race) {
+  const lines = [
+    `🏁 ${race.serverName || 'AC RACE HUB'} 比賽成績單`,
+    `📍 賽道：${race.trackName || race.trackKey}（${race.sessionName || race.sessionTypeName || 'Race'}）`,
+    `🕒 時間：${formatIsoShort(race.finishedAt)}`,
+    '--------------------'
+  ];
+  (race.entries || []).forEach((e) => {
+    const medal = e.position === 1 ? '🥇' : (e.position === 2 ? '🥈' : (e.position === 3 ? '🥉' : `P${e.position}`));
+    lines.push(`${medal} ${e.driverName}｜${e.carName || e.carModel}｜${e.laps} 圈｜最快 ${e.bestLapFormatted || '--:--.---'}`);
+  });
+  return lines.join('\n');
+}
+
+async function loadRaceResults() {
+  try {
+    const data = await api('/api/records/races');
+    state.recordsRaces = data;
+    renderRaceResults();
+  } catch (err) {
+    showToast(`讀取比賽成績單失敗：${err.message}`);
+  }
+}
+
+function renderRaceResults() {
+  const wrap = $('recRacesList');
+  const countEl = $('recRacesCount');
+  if (!wrap) return;
+  const races = (state.recordsRaces && state.recordsRaces.races) || [];
+  if (countEl) countEl.textContent = `共 ${races.length} 場`;
+  if (!races.length) {
+    wrap.innerHTML = '<div class="card-meta" style="padding:12px;">尚無歷史比賽成績單，正賽結束、切換賽段、停服或點「封存本場成績單」皆會自動留存。</div>';
+    return;
+  }
+  const guest = isGuestMode();
+  wrap.innerHTML = races.map((r) => `
+    <div class="race-result-card">
+      <div class="race-result-head">
+        <div>
+          <strong style="font-size:16px;">${escapeHtml(r.trackName || r.trackKey)}</strong>
+          <span class="tag" style="margin-left:6px;">${escapeHtml(r.sessionName || r.sessionTypeName || 'Race')}</span>
+          <div class="card-meta">${escapeHtml(r.serverName || '')} · ${escapeHtml(formatIsoShort(r.finishedAt))} · 共 ${(r.entries || []).length} 位車手</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" data-rec-copy-race="${escapeHtml(r.id)}">📋 複製 Line 成績單</button>
+          <a class="btn btn-sm btn-ok" href="/api/records/export?type=race&id=${encodeURIComponent(r.id)}">⬇ 匯出 CSV</a>
+          ${guest ? '' : `<button type="button" class="btn btn-sm btn-danger admin-only" data-rec-del-race="${escapeHtml(r.id)}">刪除</button>`}
+        </div>
+      </div>
+      <div class="timing-table-wrap">
+        <table class="timing-table" style="min-width:520px;">
+          <thead>
+            <tr><th>名次</th><th>車手</th><th>車款</th><th>圈數</th><th>最快單圈</th></tr>
+          </thead>
+          <tbody>
+            ${(r.entries || []).map((e) => `
+              <tr>
+                <td><strong>P${e.position}</strong></td>
+                <td><strong>${escapeHtml(e.driverName)}</strong></td>
+                <td>${escapeHtml(e.carName || e.carModel)}</td>
+                <td>${e.laps}</td>
+                <td style="font-family:var(--font-mono);color:var(--gold);">${escapeHtml(e.bestLapFormatted || '--:--.---')}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `).join('');
+
+  wrap.querySelectorAll('[data-rec-copy-race]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const race = races.find((x) => x.id === btn.dataset.recCopyRace);
+      if (race) copyTextSafe(buildRaceResultShareText(race), '已複製比賽成績單，可直接貼到 Line / Discord！');
+    });
+  });
+  wrap.querySelectorAll('[data-rec-del-race]').forEach((btn) => {
+    btn.addEventListener('click', () => deleteRecordItem('race', btn.dataset.recDelRace));
+  });
+}
+
+async function loadRecords() {
+  await Promise.all([loadLapRecords(), loadRaceResults()]);
+}
+
+async function saveCurrentRaceResult() {
+  try {
+    await api('/api/records/save-current', { method: 'POST', body: JSON.stringify({}) });
+    showToast('✓ 已封存本場成績單至「🏆 成績與排行」！');
+    loadRaceResults();
+  } catch (err) {
+    showToast(`封存失敗：${err.message}`);
+  }
+}
+
+async function deleteRecordItem(type, id) {
+  if (!window.confirm(`確定要刪除這筆${type === 'race' ? '比賽成績單' : '最速圈紀錄'}嗎？`)) return;
+  try {
+    await api('/api/records/delete', {
+      method: 'POST',
+      body: JSON.stringify({ type, id })
+    });
+    showToast('已刪除指定紀錄');
+    await loadRecords();
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
 async function bootAppData() {
   if (!state.uiWs) connectUiWebSocket();
   const tasks = [refreshStatus(), loadTracks(), loadCars(), loadPresets(), loadRigs(), loadRaceStatus()];
   const activeTabBtn = $('mainNav') && $('mainNav').querySelector('.nav-tab.active');
   const activeTab = activeTabBtn ? activeTabBtn.dataset.tab : '';
+  if (activeTab === 'records') tasks.push(loadRecords());
   if (activeTab === 'mods') tasks.push(loadMods());
   if (activeTab === 'replays') tasks.push(loadReplays());
   if (activeTab === 'csp') tasks.push(loadCspSettings());
   await Promise.all(tasks);
   if (!state.appBooted) {
     state.appBooted = true;
+    setInterval(refreshRigTimerDisplays, 1000);
     setInterval(() => {
       if (!state.authStatus || !state.authStatus.enforced || state.authStatus.loggedIn) {
         refreshStatus();

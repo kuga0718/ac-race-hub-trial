@@ -197,6 +197,19 @@ function generateServerConfigs(assettoServerDir, options) {
 
   const grip = TRACK_GRIP_PRESETS.find((g) => g.id === options.trackGrip) || TRACK_GRIP_PRESETS[0];
 
+  const maxEntryBallast = fullEntries.reduce((max, e) => Math.max(max, Math.max(0, Number(e.ballast || 0))), 0);
+  const maxBallastKg = Math.max(50, Math.min(250, Number(options.maxBallastKg || maxEntryBallast || 50)));
+  const damageMultiplier = Math.max(0, Math.min(100, Number(options.damageMultiplier !== undefined ? options.damageMultiplier : 0)));
+  const fuelRate = Math.max(0, Math.min(300, Number(options.fuelRate !== undefined ? options.fuelRate : 100)));
+  const tyreWearRate = Math.max(0, Math.min(300, Number(options.tyreWearRate !== undefined ? options.tyreWearRate : 100)));
+  const startRule = [0, 1, 2].includes(Number(options.startRule)) ? Number(options.startRule) : 1;
+  const reversedGridPositions = Number.isFinite(Number(options.reversedGridPositions))
+    ? Math.max(-1, Math.min(32, Math.trunc(Number(options.reversedGridPositions))))
+    : 0;
+  const absAllowed = [0, 1, 2].includes(Number(options.absAllowed)) ? Number(options.absAllowed) : 1;
+  const tcAllowed = [0, 1, 2].includes(Number(options.tcAllowed)) ? Number(options.tcAllowed) : 1;
+  const stabilityAllowed = options.stabilityAllowed ? 1 : 0;
+
   // 1. server_cfg.ini
   const serverCfg = {
     SERVER: {
@@ -229,21 +242,21 @@ function generateServerConfigs(assettoServerDir, options) {
       VOTING_QUORUM: '80',
       VOTE_DURATION: '20',
       BLACKLIST_MODE: '1',
-      FUEL_RATE: String(options.fuelRate !== undefined ? options.fuelRate : 100),
-      DAMAGE_MULTIPLIER: String(options.damageMultiplier !== undefined ? options.damageMultiplier : 0),
-      TYRE_WEAR_RATE: String(options.tyreWearRate !== undefined ? options.tyreWearRate : 100),
+      FUEL_RATE: String(fuelRate),
+      DAMAGE_MULTIPLIER: String(damageMultiplier),
+      TYRE_WEAR_RATE: String(tyreWearRate),
       ALLOWED_TYRES_OUT: String(options.allowedTyresOut !== undefined ? options.allowedTyresOut : -1),
-      ABS_ALLOWED: String(options.absAllowed !== undefined ? options.absAllowed : 1),
-      TC_ALLOWED: String(options.tcAllowed !== undefined ? options.tcAllowed : 1),
-      STABILITY_ALLOWED: String(options.stabilityAllowed !== undefined ? options.stabilityAllowed : 0),
+      ABS_ALLOWED: String(absAllowed),
+      TC_ALLOWED: String(tcAllowed),
+      STABILITY_ALLOWED: String(stabilityAllowed),
       AUTOCLUTCH_ALLOWED: String(options.autoclutchAllowed !== undefined ? options.autoclutchAllowed : 1),
       TYRE_BLANKETS_ALLOWED: String(options.tyreBlanketsAllowed !== undefined ? options.tyreBlanketsAllowed : 1),
       FORCE_VIRTUAL_MIRROR: '0',
-      START_RULE: String(options.startRule !== undefined ? options.startRule : 1),
-      MAX_BALLAST_KG: '50',
+      START_RULE: String(startRule),
+      MAX_BALLAST_KG: String(maxBallastKg),
       NUM_THREADS: '2',
       RACE_EXTRA_LAP: '0',
-      REVERSED_GRID_RACE_POSITIONS: '0',
+      REVERSED_GRID_RACE_POSITIONS: String(reversedGridPositions),
       RACE_GAS_PENALTY_DISABLED: '0',
       MAX_CONTACTS_PER_KM: '-1'
     }
@@ -460,7 +473,18 @@ function generateServerConfigs(assettoServerDir, options) {
       raceLaps,
       raceMinutes,
       raceWaitTime,
-      sessions
+      sessions,
+      rules: {
+        damageMultiplier,
+        fuelRate,
+        tyreWearRate,
+        startRule,
+        reversedGridPositions,
+        maxBallastKg,
+        absAllowed,
+        tcAllowed,
+        stabilityAllowed
+      }
     }
   };
 }
@@ -564,6 +588,26 @@ class AssettoServerManager extends EventEmitter {
       realtimeIntervalMs: 500
     });
     this.udpPlugin.on('state', () => this._emitState());
+    this.udpPlugin.on('lap', (lapInfo) => {
+      const rt = this.runtimeConfig || {};
+      this.emit('lap', {
+        ...lapInfo,
+        trackId: (lapInfo.session && lapInfo.session.track) || rt.trackId || '',
+        trackConfig: (lapInfo.session && lapInfo.session.trackConfig !== undefined && lapInfo.session.track)
+          ? lapInfo.session.trackConfig
+          : (rt.trackConfig || ''),
+        serverName: (lapInfo.session && lapInfo.session.serverName) || rt.serverName || ''
+      });
+    });
+    this.udpPlugin.on('session_end', (endInfo) => {
+      const rt = this.runtimeConfig || {};
+      this.emit('session_end', {
+        ...endInfo,
+        trackId: (endInfo.session && endInfo.session.track) || rt.trackId || '',
+        trackConfig: (endInfo.session && endInfo.session.track) ? (endInfo.session.trackConfig || '') : (rt.trackConfig || ''),
+        serverName: (endInfo.session && endInfo.session.serverName) || rt.serverName || ''
+      });
+    });
     this.udpPlugin.on('error', (err) => this._pushLog(`[UDP] ${err.message}`));
     await this.udpPlugin.start();
 
@@ -633,6 +677,19 @@ class AssettoServerManager extends EventEmitter {
   }
 
   async stopServer() {
+    if (this.udpPlugin && this.runtimeConfig) {
+      const snap = this.udpPlugin.getSnapshot();
+      if (snap.leaderboard.some((c) => (c.laps || 0) > 0 || (c.bestLapMs || 0) > 0)) {
+        this.emit('session_end', {
+          session: { ...snap.session },
+          leaderboard: snap.leaderboard,
+          trackId: (snap.session && snap.session.track) || this.runtimeConfig.trackId || '',
+          trackConfig: (snap.session && snap.session.track) ? (snap.session.trackConfig || '') : (this.runtimeConfig.trackConfig || ''),
+          serverName: (snap.session && snap.session.serverName) || this.runtimeConfig.serverName || ''
+        });
+      }
+    }
+
     const proc = this.proc;
     this.proc = null;
     this.running = false;

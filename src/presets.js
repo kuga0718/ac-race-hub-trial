@@ -529,9 +529,152 @@ function deleteHubPreset(rootDir, category, presetId) {
   return { deleted: presetId };
 }
 
+// Commercial sim-racing venue driving difficulty presets (safe: only adjusts assists & FFB sliders, never overwrites key bindings)
+const RIG_DRIVING_PROFILES = [
+  {
+    id: 'kids',
+    name: '小朋友安全 (全輔助 + FFB 40%)',
+    shortName: '小朋友安全',
+    description: '自動排檔、自動離合、最佳路線、穩定輔助 60%、方向盤力回饋 40%',
+    assists: {
+      autoShifter: true,
+      autoClutch: true,
+      autoBlip: true,
+      autoBrake: false,
+      idealLine: true,
+      abs: 2,
+      tractionControl: 2,
+      stabilityControl: 60,
+      damage: 0,
+      tyreBlankets: true
+    },
+    controls: {
+      ffGain: 0.4,
+      curbs: 0.25,
+      road: 0.3,
+      slips: 0,
+      abs: 0.15
+    }
+  },
+  {
+    id: 'rookie',
+    name: '新手友善 (自排 + ABS/TC + FFB 60%)',
+    shortName: '新手友善',
+    description: '自動排檔、自動離合、最佳路線、穩定輔助 30%、方向盤力回饋 60%',
+    assists: {
+      autoShifter: true,
+      autoClutch: true,
+      autoBlip: true,
+      autoBrake: false,
+      idealLine: true,
+      abs: 1,
+      tractionControl: 1,
+      stabilityControl: 30,
+      damage: 0,
+      tyreBlankets: true
+    },
+    controls: {
+      ffGain: 0.6,
+      curbs: 0.35,
+      road: 0.4,
+      slips: 0,
+      abs: 0.2
+    }
+  },
+  {
+    id: 'sport',
+    name: '進階玩家 (手排 + 原廠輔助 + FFB 80%)',
+    shortName: '進階玩家',
+    description: '手動換檔、自動離合、原廠 ABS/TC、關閉穩定輔助、力回饋 80%',
+    assists: {
+      autoShifter: false,
+      autoClutch: true,
+      autoBlip: true,
+      autoBrake: false,
+      idealLine: false,
+      abs: 1,
+      tractionControl: 1,
+      stabilityControl: 0,
+      damage: 0,
+      tyreBlankets: true
+    },
+    controls: {
+      ffGain: 0.8,
+      curbs: 0.4,
+      road: 0.5,
+      slips: 0.1,
+      abs: 0.2
+    }
+  },
+  {
+    id: 'pro',
+    name: '職業擬真 (全手動 + FFB 100%)',
+    shortName: '職業擬真',
+    description: '手動換檔、關閉自動離合與穩定輔助、原廠 ABS/TC、力回饋 100%',
+    assists: {
+      autoShifter: false,
+      autoClutch: false,
+      autoBlip: false,
+      autoBrake: false,
+      idealLine: false,
+      abs: 1,
+      tractionControl: 1,
+      stabilityControl: 0,
+      damage: 0,
+      tyreBlankets: true
+    },
+    controls: {
+      ffGain: 1.0,
+      curbs: 0.45,
+      road: 0.5,
+      slips: 0.15,
+      abs: 0.2
+    }
+  }
+];
+
+function applyRigDrivingProfile(acDocumentsDir, payload = {}) {
+  if (!acDocumentsDir) {
+    throw new Error('此機台尚未設定 Documents\\Assetto Corsa 路徑');
+  }
+  const profileId = typeof payload.profileId === 'string' ? payload.profileId.trim() : '';
+  const preset = profileId ? RIG_DRIVING_PROFILES.find((p) => p.id === profileId) : null;
+  if (profileId && !preset) {
+    throw new Error(`找不到指定的駕駛難度預設：${profileId}`);
+  }
+
+  const assistsUpdates = {
+    ...(preset ? preset.assists : {}),
+    ...(payload.assists && typeof payload.assists === 'object' ? payload.assists : {})
+  };
+  const controlsUpdates = {
+    ...(preset ? preset.controls : {}),
+    ...(payload.controls && typeof payload.controls === 'object' ? payload.controls : {})
+  };
+  const videoUpdates = payload.video && typeof payload.video === 'object' ? payload.video : null;
+
+  const applied = {
+    profileId: preset ? preset.id : (profileId || 'custom'),
+    profileName: preset ? preset.shortName : '自訂設定'
+  };
+
+  if (Object.keys(assistsUpdates).length > 0) {
+    applied.assists = saveCurrentAssists(acDocumentsDir, assistsUpdates);
+  }
+  if (Object.keys(controlsUpdates).length > 0) {
+    applied.controls = saveCurrentControls(acDocumentsDir, controlsUpdates);
+  }
+  if (videoUpdates && Object.keys(videoUpdates).length > 0) {
+    applied.video = saveCurrentVideo(acDocumentsDir, videoUpdates);
+  }
+  return applied;
+}
+
 module.exports = {
   TRACK_GRIP_PRESETS,
   WEATHER_FX_TYPES,
+  RIG_DRIVING_PROFILES,
+  applyRigDrivingProfile,
   getAllPresetsState,
   readCurrentVideo,
   saveCurrentVideo,

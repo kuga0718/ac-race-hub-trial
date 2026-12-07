@@ -355,6 +355,14 @@ class AcUdpPlugin extends EventEmitter {
 
       const isNew = type === ACSP.NEW_SESSION;
       if (isNew) {
+        // If previous session had completed laps (especially Race), emit session_end before clearing
+        const prevSnap = this.getSnapshot();
+        if (prevSnap.leaderboard.some((c) => (c.laps || 0) > 0 || (c.bestLapMs || 0) > 0)) {
+          this.emit('session_end', {
+            session: { ...this.session },
+            leaderboard: prevSnap.leaderboard
+          });
+        }
         for (const car of this.cars.values()) {
           car.laps = 0;
           car.lastLapMs = 0;
@@ -505,7 +513,28 @@ class AcUdpPlugin extends EventEmitter {
         }
       }
       this._pushEvent('lap', `${car.driverName || 'Car #' + carId} 完成第 ${car.laps} 圈 (${formatLapMs(lapTime)}${cuts > 0 ? ' · 切彎無效' : ''})`);
+      this.emit('lap', {
+        carId,
+        driverName: car.driverName || `Car #${carId}`,
+        carModel: car.carModel || '',
+        carSkin: car.carSkin || '',
+        lapTimeMs: lapTime,
+        cuts,
+        laps: car.laps,
+        session: { ...this.session }
+      });
       this.emit('state', this.getSnapshot());
+      return;
+    }
+
+    if (type === ACSP.END_SESSION) {
+      const snap = this.getSnapshot();
+      if (snap.leaderboard.some((c) => (c.laps || 0) > 0 || (c.bestLapMs || 0) > 0)) {
+        this.emit('session_end', {
+          session: { ...this.session },
+          leaderboard: snap.leaderboard
+        });
+      }
       return;
     }
 

@@ -998,6 +998,116 @@ body.tab-drive-active .dock {
 
 .rig-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
 
+.rig-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rig-inline-row .input,
+.rig-inline-row .select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.rig-inline-row .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.rig-bop-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.rig-bop-cell {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.rig-bop-cell .input {
+  min-height: 36px;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+
+.rig-timer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.025);
+}
+.rig-timer-box.timer-warn {
+  border-color: rgba(255, 193, 7, 0.65);
+  background: rgba(255, 193, 7, 0.09);
+}
+.rig-timer-box.timer-expired {
+  border-color: rgba(255, 69, 58, 0.85);
+  background: rgba(255, 69, 58, 0.14);
+  animation: timerPulse 1.2s ease-in-out infinite;
+}
+@keyframes timerPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(255, 69, 58, 0.45); }
+  50% { box-shadow: 0 0 0 4px rgba(255, 69, 58, 0.12); }
+}
+.rig-timer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.rig-timer-clock {
+  font-family: var(--font-mono);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  color: #fff;
+}
+.rig-timer-box.timer-warn .rig-timer-clock { color: #ffd54f; }
+.rig-timer-box.timer-expired .rig-timer-clock { color: #ff8b82; }
+.rig-timer-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.rig-timer-btns .btn-sm {
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.rig-timer-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.race-result-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: #0f1115;
+}
+.race-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* ---------- Notices ---------- */
 .validation-box {
   display: none;

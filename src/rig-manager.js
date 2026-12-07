@@ -11,6 +11,7 @@ function sanitizeRigForGuest(r) {
     lanIps: [],
     steamGuid: '',
     playerName: r.playerName,
+    activeProfile: r.activeProfile || '',
     inGame: r.inGame,
     online: r.online,
     isLocal: r.isLocal,
@@ -35,6 +36,182 @@ class RigManager {
     this.rigs = new Map(); // rigId -> rig record
     this.uiClients = new Set(); // WsConnection instances for /ws/ui
     this.pendingCommands = new Map(); // requestId -> { resolve, reject, timer, rigId, action }
+    this.sessionTimers = new Map(); // rigId -> { active, paused, totalSeconds, remainingSeconds, endAt, autoKill, warn5mSent, expired, customerLabel }
+    this._timerInterval = null;
+    this._timerTickCount = 0;
+  }
+
+  _serializeTimer(rigId) {
+    const t = this.sessionTimers.get(rigId);
+    if (!t) {
+      return {
+        active: false,
+        paused: false,
+        totalSeconds: 0,
+        remainingSeconds: 0,
+        endAt: null,
+        autoKill: false,
+        warn5mSent: false,
+        expired: false,
+        customerLabel: ''
+      };
+    }
+    let remainingSeconds = t.remainingSeconds;
+    if (t.active && !t.paused && t.endAt) {
+      remainingSeconds = Math.max(0, Math.ceil((t.endAt - Date.now()) / 1000));
+    }
+    return {
+      active: Boolean(t.active),
+      paused: Boolean(t.paused),
+      totalSeconds: Number(t.totalSeconds) || 0,
+      remainingSeconds,
+      endAt: t.endAt ? new Date(t.endAt).toISOString() : null,
+      autoKill: Boolean(t.autoKill),
+      warn5mSent: Boolean(t.warn5mSent),
+      expired: Boolean(t.expired),
+      customerLabel: t.customerLabel || ''
+    };
+  }
+
+  setRigTimer(rigId, opts = {}) {
+    const rig = this.rigs.get(rigId);
+    if (!rig) throw new Error(`找不到指定機台：${rigId}`);
+
+    const action = String(opts.action || 'start').toLowerCase();
+    const prev = this.sessionTimers.get(rigId);
+
+    if (action === 'clear' || action === 'stop') {
+      this.sessionTimers.delete(rigId);
+      this.broadcastRigsUpdate();
+      return this._serializeTimer(rigId);
+    }
+
+    if (action === 'pause') {
+      if (!prev || !prev.active) throw new Error('此機台目前沒有進行中的計時器');
+      const rem = prev.paused ? prev.remainingSeconds : Math.max(0, Math.ceil((prev.endAt - Date.now()) / 1000));
+      prev.paused = true;
+      prev.remainingSeconds = rem;
+      prev.endAt = null;
+      this.broadcastRigsUpdate();
+      return this._serializeTimer(rigId);
+    }
+
+    if (action === 'resume') {
+      if (!prev || !prev.active) throw new Error('此機台目前沒有可恢復的計時器');
+      if (prev.paused) {
+        prev.paused = false;
+        prev.endAt = Date.now() + Math.max(1, prev.remainingSeconds) * 1000;
+        prev.expired = false;
+      }
+      this.broadcastRigsUpdate();
+      return this._serializeTimer(rigId);
+    }
+
+    if (action === 'add') {
+      const addMins = Math.max(1, Math.min(240, Number(opts.addMinutes || opts.minutes || 15)));
+      const addSec = Math.round(addMins * 60);
+      if (!prev || !prev.active) {
+        return this.setRigTimer(rigId, {
+          action: 'start',
+          minutes: addMins,
+          autoKill: opts.autoKill,
+          customerLabel: opts.customerLabel
+        });
+      }
+      const curRem = prev.paused ? prev.remainingSeconds : Math.max(0, Math.ceil((prev.endAt - Date.now()) / 1000));
+      const nextRem = curRem + addSec;
+      prev.totalSeconds = (prev.totalSeconds || curRem) + addSec;
+      prev.remainingSeconds = nextRem;
+      prev.expired = false;
+      if (nextRem > 300) prev.warn5mSent = false;
+      if (!prev.paused) prev.endAt = Date.now() + nextRem * 1000;
+      if (opts.autoKill !== undefined) prev.autoKill = Boolean(opts.autoKill);
+      if (typeof opts.customerLabel === 'string') prev.customerLabel = opts.customerLabel.trim().slice(0, 40);
+      this.broadcastRigsUpdate();
+      return this._serializeTimer(rigId);
+    }
+
+    if (action === 'toggle_autokill') {
+      if (prev) {
+        prev.autoKill = Boolean(opts.autoKill);
+        this.broadcastRigsUpdate();
+      }
+      return this._serializeTimer(rigId);
+    }
+
+    // Default: start a fresh countdown (supports seconds for testing or minutes for UI)
+    const rawSeconds = opts.seconds !== undefined ? Number(opts.seconds) : Number(opts.minutes || 30) * 60;
+    const totalSeconds = Math.max(5, Math.min(12 * 3600, Math.round(rawSeconds || 1800)));
+    const nextTimer = {
+      active: true,
+      paused: false,
+      totalSeconds,
+      remainingSeconds: totalSeconds,
+      endAt: Date.now() + totalSeconds * 1000,
+      autoKill: Boolean(opts.autoKill),
+      warn5mSent: totalSeconds <= 300,
+      expired: false,
+      customerLabel: typeof opts.customerLabel === 'string' ? opts.customerLabel.trim().slice(0, 40) : ''
+    };
+    this.sessionTimers.set(rigId, nextTimer);
+    this.broadcastRigsUpdate();
+    return this._serializeTimer(rigId);
+  }
+
+  startTimerLoop({ onWarn, onExpire } = {}) {
+    if (this._timerInterval) return;
+    this._timerInterval = setInterval(() => {
+      const now = Date.now();
+      let hasRunning = false;
+      let stateChanged = false;
+      this._timerTickCount += 1;
+
+      for (const [rigId, t] of this.sessionTimers.entries()) {
+        if (!t.active || t.paused || t.expired) continue;
+        hasRunning = true;
+        const rem = Math.max(0, Math.ceil((t.endAt - now) / 1000));
+        t.remainingSeconds = rem;
+        const rig = this.rigs.get(rigId);
+
+        if (rem > 0 && rem <= 300 && !t.warn5mSent) {
+          t.warn5mSent = true;
+          stateChanged = true;
+          const info = { rigId, rigName: rig ? rig.name : rigId, playerName: rig ? rig.playerName : '', remainingSeconds: rem };
+          this.broadcastUi((forGuest) => (forGuest ? null : { type: 'rig_timer_alert', level: 'warn', ...info }));
+          if (typeof onWarn === 'function') {
+            try { onWarn(info); } catch {}
+          }
+        }
+
+        if (rem <= 0) {
+          t.remainingSeconds = 0;
+          t.expired = true;
+          stateChanged = true;
+          const info = {
+            rigId,
+            rigName: rig ? rig.name : rigId,
+            playerName: rig ? rig.playerName : '',
+            autoKill: Boolean(t.autoKill)
+          };
+          this.broadcastUi((forGuest) => (forGuest ? null : { type: 'rig_timer_alert', level: 'expired', ...info }));
+          if (typeof onExpire === 'function') {
+            try { onExpire(info); } catch {}
+          }
+        }
+      }
+
+      if (stateChanged || (hasRunning && this._timerTickCount % 2 === 0)) {
+        this.broadcastRigsUpdate();
+      }
+    }, 1000);
+    if (this._timerInterval.unref) this._timerInterval.unref();
+  }
+
+  stopTimerLoop() {
+    if (this._timerInterval) {
+      clearInterval(this._timerInterval);
+      this._timerInterval = null;
+    }
   }
 
   handleWsConnection(conn) {
@@ -70,7 +247,7 @@ class RigManager {
       }
       const forGuest = ui.isAuthed === false;
       const payload = typeof payloadOrBuilder === 'function' ? payloadOrBuilder(forGuest) : payloadOrBuilder;
-      ui.sendJson(payload);
+      if (payload) ui.sendJson(payload);
     }
   }
 
@@ -104,6 +281,7 @@ class RigManager {
           lanIps: Array.isArray(msg.lanIps) ? msg.lanIps : [],
           steamGuid: msg.steamGuid || '',
           playerName: msg.playerName || msg.name || rigId,
+          activeProfile: msg.activeProfile || (prev ? prev.activeProfile : ''),
           acInstallDir: msg.acInstallDir || '',
           acDocumentsDir: msg.acDocumentsDir || '',
           inGame: Boolean(msg.inGame),
@@ -130,11 +308,13 @@ class RigManager {
           rig.inGame !== Boolean(msg.inGame) ||
           (msg.ip && rig.ip !== msg.ip) ||
           (msg.steamGuid && rig.steamGuid !== msg.steamGuid) ||
-          (msg.playerName && rig.playerName !== msg.playerName);
+          (msg.playerName && rig.playerName !== msg.playerName) ||
+          (msg.activeProfile !== undefined && rig.activeProfile !== msg.activeProfile);
         rig.inGame = Boolean(msg.inGame);
         if (msg.ip) rig.ip = msg.ip;
         if (msg.steamGuid) rig.steamGuid = msg.steamGuid;
         if (msg.playerName) rig.playerName = msg.playerName;
+        if (msg.activeProfile !== undefined) rig.activeProfile = msg.activeProfile;
         if (msg.lastSession !== undefined) rig.lastSession = msg.lastSession;
         rig.lastSeen = new Date().toISOString();
         rig.online = true;
@@ -257,6 +437,8 @@ class RigManager {
         lanIps: r.lanIps,
         steamGuid: r.steamGuid,
         playerName: r.playerName,
+        activeProfile: r.activeProfile || '',
+        timer: this._serializeTimer(r.rigId),
         inGame: r.inGame,
         online: r.online,
         isLocal: r.isLocal,

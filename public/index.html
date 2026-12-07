@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
   <meta charset="UTF-8" />
@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700;1,900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261204d" />
+  <link rel="stylesheet" href="/styles.css?v=20261207a" />
 </head>
 <body class="tab-drive-active">
   <header class="topbar">
@@ -38,6 +38,7 @@
     <button class="nav-tab active" data-tab="drive">單機駕駛</button>
     <button class="nav-tab" data-tab="rigs" id="navTabRigs">機台管理 (0)</button>
     <button class="nav-tab" data-tab="race" id="navTabRace">多人開房與賽控</button>
+    <button class="nav-tab" data-tab="records">🏆 成績與排行</button>
     <button class="nav-tab" data-tab="presets">設定預設檔</button>
     <button class="nav-tab" data-tab="csp">CSP 進階調整</button>
     <button class="nav-tab" data-tab="mods">模組管理</button>
@@ -175,6 +176,10 @@
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <span class="badge info" id="wsConnBadge">WebSocket 連線中...</span>
+            <select class="select admin-only" id="rigAllProfileSelect" style="width:auto;min-width:170px;min-height:36px;padding:6px 10px;font-size:13px;">
+              <option value="">選擇駕駛難度預設...</option>
+            </select>
+            <button class="btn btn-sm admin-only" id="btnApplyProfileToAllRigs">全部套用難度</button>
             <button class="btn btn-sm admin-only" id="btnSelectAllRigs">全選線上機台</button>
             <button class="btn btn-sm admin-only" id="btnApplyCarToAllRigs">全部套用單機所選車</button>
             <button class="btn btn-sm btn-ok admin-only" id="btnUpdateAllRigs">全部遠端更新</button>
@@ -386,6 +391,83 @@
           </div>
         </div>
 
+        <div class="car-pool-box" style="margin-top:14px;">
+          <div class="section-header" style="margin-bottom:8px;">
+            <div>
+              <span class="step-tag">RULES</span>
+              <span class="section-title" style="font-size:15px;">進階賽事規則（傷害 / 油耗輪胎 / 偷跑懲罰 / 反轉起跑 / 輔助限制）</span>
+            </div>
+          </div>
+          <div class="env-grid">
+            <div class="field">
+              <label>車輛傷害倍率 (Damage)</label>
+              <select class="select" id="rcDamageRate">
+                <option value="0" selected>0%（無損・新手友善）</option>
+                <option value="25">25%（輕微傷害）</option>
+                <option value="50">50%（中度傷害）</option>
+                <option value="100">100%（真實全傷害）</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>輪胎磨耗 / 油耗倍率</label>
+              <div style="display:flex;gap:8px;">
+                <select class="select" id="rcTyreWearRate" style="width:50%;" title="輪胎磨耗">
+                  <option value="0">輪胎 0%</option>
+                  <option value="100" selected>輪胎 100%</option>
+                  <option value="200">輪胎 200%</option>
+                </select>
+                <select class="select" id="rcFuelRate" style="width:50%;" title="油耗倍率">
+                  <option value="0">油耗 0%</option>
+                  <option value="100" selected>油耗 100%</option>
+                  <option value="200">油耗 200%</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label>起跑偷跑懲罰 (Start Rule)</label>
+              <select class="select" id="rcStartRule">
+                <option value="0">不懲罰（允許偷跑）</option>
+                <option value="1" selected>鎖車 / 傳回 Pit 起跑</option>
+                <option value="2">罰停通過維修區 (Drive-Through)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>第二場反轉起跑順位 (Reversed Grid)</label>
+              <select class="select" id="rcReversedGrid">
+                <option value="0" selected>關閉（依排位/成績起跑）</option>
+                <option value="-1">全體反轉（冠軍排最後發車）</option>
+                <option value="4">前 4 名反轉起跑</option>
+                <option value="8">前 8 名反轉起跑</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>房間允許 ABS / TC 輔助</label>
+              <div style="display:flex;gap:8px;">
+                <select class="select" id="rcAbsAllowed" style="width:50%;">
+                  <option value="0">ABS 禁止</option>
+                  <option value="1" selected>ABS 原廠</option>
+                  <option value="2">ABS 全允許</option>
+                </select>
+                <select class="select" id="rcTcAllowed" style="width:50%;">
+                  <option value="0">TC 禁止</option>
+                  <option value="1" selected>TC 原廠</option>
+                  <option value="2">TC 全允許</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label>房間允許穩定輔助 (Stability)</label>
+              <select class="select" id="rcStabilityAllowed">
+                <option value="1" selected>允許（新手／小朋友推薦）</option>
+                <option value="0">禁止（聯賽競技）</option>
+              </select>
+            </div>
+          </div>
+          <div class="card-meta" style="margin-top:8px;">
+            💡 若要幫高手加 <strong>配重 (Ballast kg)</strong> 或 <strong>進氣限馬力 (Restrictor %)</strong>，直接在下方「機台卡片」填寫即可自動寫入房間配額！
+          </div>
+        </div>
+
         <div class="toggle-grid" style="margin-top:12px;">
           <label class="toggle-item"><span>載入自動跳過 Drive 選單直接開跑</span><input type="checkbox" id="rcAutoDrive" checked /></label>
           <label class="toggle-item"><span>啟用 CSP WeatherFX 動態天氣</span><input type="checkbox" id="rcEnableWfx" checked /></label>
@@ -519,7 +601,10 @@
             <span class="step-tag">TIMING</span>
             <span class="section-title">即時車況、圈速與排名（UDP Plugin 即時推播）</span>
           </div>
-          <span class="card-meta" id="rcDriversCount">在線車手：0</span>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span class="card-meta" id="rcDriversCount">在線車手：0</span>
+            <button class="btn btn-sm btn-ok admin-only" id="btnSaveCurrentRaceResult">💾 封存本場成績單</button>
+          </div>
         </div>
         <div class="timing-table-wrap">
           <table class="timing-table">
@@ -551,6 +636,59 @@
       </section>
     </div>
 
+    <!-- ==================== TAB 3B: HISTORICAL LAP RECORDS & RACE RESULTS ==================== -->
+    <div class="tab-panel" id="tab-records">
+      <section class="section">
+        <div class="section-header">
+          <div>
+            <span class="step-tag">HALL OF FAME</span>
+            <span class="section-title">🏆 本館歷史最速圈排行榜（自動永久存檔）</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm" id="btnRefreshRecords">重新整理</button>
+            <button class="btn btn-sm btn-ok" id="btnExportLapsCsv">⬇ 匯出最速榜 CSV</button>
+          </div>
+        </div>
+        <div class="filters">
+          <input class="input search-input" id="recLapSearch" placeholder="搜尋車手名稱、賽道或車款..." />
+          <select class="select" id="recTrackFilter"><option value="">全部賽道</option></select>
+          <select class="select" id="recCarFilter"><option value="">全部車輛</option></select>
+        </div>
+        <div class="timing-table-wrap">
+          <table class="timing-table">
+            <thead>
+              <tr>
+                <th>名次</th>
+                <th>車手名稱</th>
+                <th>賽道</th>
+                <th>車款</th>
+                <th>最快單圈</th>
+                <th>賽段</th>
+                <th>記錄日期</th>
+                <th class="admin-only">管理</th>
+              </tr>
+            </thead>
+            <tbody id="recLapsBody">
+              <tr><td colspan="8" style="color:var(--muted);text-align:center;padding:18px;">尚無有效單圈紀錄（多人房間跑完有效無切彎圈數後將自動寫入）</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-header">
+          <div>
+            <span class="step-tag">RACE RESULTS</span>
+            <span class="section-title">🏁 歷史比賽成績單（支援複製 Line 公告與匯出 CSV）</span>
+          </div>
+          <span class="card-meta" id="recRacesCount">共 0 場</span>
+        </div>
+        <div id="recRacesList" style="display:flex;flex-direction:column;gap:14px;">
+          <div class="card-meta" style="padding:12px;">尚無歷史比賽成績單，正賽結束、切換賽段、停服或點「封存本場成績單」皆會自動留存。</div>
+        </div>
+      </section>
+    </div>
+
     <!-- ==================== TAB 4: PRESETS ==================== -->
     <div class="tab-panel" id="tab-presets">
       <div class="two-col">
@@ -558,7 +696,10 @@
         <section class="section">
           <div class="section-header">
             <span class="section-title">畫質設定 (video.ini)</span>
-            <button class="btn btn-gold btn-sm" id="btnSaveVideo">套用並寫入 video.ini</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm admin-only" id="btnSyncVideoToRigs">📡 同步全部分機</button>
+              <button class="btn btn-gold btn-sm" id="btnSaveVideo">套用並寫入 video.ini</button>
+            </div>
           </div>
           <div class="preset-toolbar">
             <select class="select" id="videoPresetSelect"><option value="">選擇畫質預設檔...</option></select>
@@ -641,7 +782,10 @@
               <span class="section-title">方向盤與力回饋 (controls.ini)</span>
               <div class="card-meta" id="ctlDevicesHint">偵測裝置中...</div>
             </div>
-            <button class="btn btn-gold btn-sm" id="btnSaveControls">套用並寫入 controls.ini</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm admin-only" id="btnSyncControlsToRigs">📡 同步 FFB 到全部分機</button>
+              <button class="btn btn-gold btn-sm" id="btnSaveControls">套用並寫入 controls.ini</button>
+            </div>
           </div>
           <div class="preset-toolbar">
             <select class="select" id="controlsPresetSelect"><option value="">選擇方向盤/按鍵預設檔...</option></select>
@@ -711,7 +855,10 @@
         <section class="section">
           <div class="section-header">
             <span class="section-title">駕駛輔助設定 (assists.ini)</span>
-            <button class="btn btn-gold btn-sm" id="btnSaveAssists">套用並寫入 assists.ini</button>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm admin-only" id="btnSyncAssistsToRigs">📡 同步輔助到全部分機</button>
+              <button class="btn btn-gold btn-sm" id="btnSaveAssists">套用並寫入 assists.ini</button>
+            </div>
           </div>
           <div class="preset-toolbar">
             <select class="select" id="assistsPresetSelect"><option value="">選擇輔助預設檔...</option></select>
@@ -1044,6 +1191,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/app.js?v=20261204g"></script>
+  <script src="/app.js?v=20261207a"></script>
 </body>
 </html>

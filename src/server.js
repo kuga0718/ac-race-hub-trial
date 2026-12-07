@@ -21,6 +21,7 @@ const {
   saveCspRaw
 } = require('./csp');
 const {
+  RIG_DRIVING_PROFILES,
   getAllPresetsState,
   saveCurrentVideo,
   saveCurrentControls,
@@ -30,6 +31,7 @@ const {
   applyPreset,
   deleteHubPreset
 } = require('./presets');
+const { createRecordsStore } = require('./records');
 const {
   installModArchive,
   packModItemToZip,
@@ -250,7 +252,11 @@ const GUEST_PREVIEW_GET_PATHS = new Set([
   '/api/cars',
   '/api/asset-image',
   '/api/rigs',
+  '/api/rig-profiles',
   '/api/race/status',
+  '/api/records/laps',
+  '/api/records/races',
+  '/api/records/export',
   '/api/mods',
   '/api/replays',
   '/api/presets',
@@ -269,12 +275,77 @@ function createServer(overrideConfig) {
     }
   );
   const rigManager = new RigManager();
+  const recordsStore = createRecordsStore(config.recordsFilePath);
   const raceServer = new AssettoServerManager(() => config);
+
+  const resolveTrackDisplayName = (trackId, trackConfig) => {
+    const key = trackConfig ? `${trackId}::${trackConfig}` : trackId;
+    const found = (assetCache && assetCache.tracks || []).find((t) => t.key === key || (!trackConfig && t.id === trackId));
+    return found ? (found.config ? `${found.name} [${found.config}]` : found.name) : key;
+  };
+  const resolveCarDisplayName = (carId) => {
+    const found = (assetCache && assetCache.cars || []).find((c) => c.id === carId);
+    return found ? found.name : carId;
+  };
+
   raceServer.on('state', (raceState) => {
     rigManager.broadcastUi((forGuest) => ({
       type: 'race_state',
       race: forGuest ? sanitizeRaceStateForGuest(raceState) : raceState
     }));
+  });
+  raceServer.on('lap', (lapInfo) => {
+    const saved = recordsStore.recordLap({
+      trackId: lapInfo.trackId,
+      trackConfig: lapInfo.trackConfig,
+      trackName: resolveTrackDisplayName(lapInfo.trackId, lapInfo.trackConfig),
+      carId: lapInfo.carModel,
+      carName: resolveCarDisplayName(lapInfo.carModel),
+      driverName: lapInfo.driverName,
+      lapTimeMs: lapInfo.lapTimeMs,
+      cuts: lapInfo.cuts,
+      sessionTypeName: (lapInfo.session && lapInfo.session.typeName) || 'Practice',
+      serverName: lapInfo.serverName || ''
+    });
+    if (saved && saved.saved) {
+      rigManager.broadcastUi({ type: 'records_update', kind: 'lap', record: saved.record, isTrackRecord: saved.isTrackRecord });
+    }
+  });
+  raceServer.on('session_end', (endInfo) => {
+    const entries = (endInfo.leaderboard || []).map((c) => ({
+      ...c,
+      carName: resolveCarDisplayName(c.carModel)
+    }));
+    const saved = recordsStore.recordRaceResult({
+      serverName: endInfo.serverName || '',
+      trackId: endInfo.trackId,
+      trackConfig: endInfo.trackConfig,
+      trackName: resolveTrackDisplayName(endInfo.trackId, endInfo.trackConfig),
+      sessionName: (endInfo.session && endInfo.session.name) || 'Race',
+      sessionTypeName: (endInfo.session && endInfo.session.typeName) || 'Race',
+      entries
+    });
+    if (saved && saved.saved) {
+      rigManager.broadcastUi({ type: 'records_update', kind: 'race', result: saved.result });
+    }
+  });
+
+  rigManager.startTimerLoop({
+    onWarn: (info) => {
+      if (raceServer.running) {
+        const label = info.playerName || info.rigName;
+        raceServer.broadcastChat(`[場館提醒] ${label} (${info.rigName}) 體驗時間剩餘 5 分鐘！`).catch(() => {});
+      }
+    },
+    onExpire: (info) => {
+      if (raceServer.running) {
+        const label = info.playerName || info.rigName;
+        raceServer.broadcastChat(`[場館提醒] ${label} (${info.rigName}) 體驗時間已結束！`).catch(() => {});
+      }
+      if (info.autoKill) {
+        rigManager.sendCommand(info.rigId, 'kill_game', {}).catch(() => {});
+      }
+    }
   });
   let localAgent = null;
 
@@ -1001,7 +1072,8 @@ function createServer(overrideConfig) {
           return sendJson(res, 200, {
             masterWsUrls: [],
             lanIpOptions: [],
-            rigs: rigManager.listRigs(true)
+            rigs: rigManager.listRigs(true),
+            profiles: RIG_DRIVING_PROFILES
           });
         }
         const detailed = getLanIpsDetailed();
@@ -1009,8 +1081,96 @@ function createServer(overrideConfig) {
         return sendJson(res, 200, {
           masterWsUrls: ips.map((ip) => `ws://${ip}:${config.port}/ws/agent`),
           lanIpOptions: detailed.map((d) => ({ ip: d.ip, name: d.name, kind: d.kind })),
+          rigs: rigManager.listRigs(false),
+          profiles: RIG_DRIVING_PROFILES
+        });
+      }
+
+      if (pathname === '/api/rig-profiles' && req.method === 'GET') {
+        return sendJson(res, 200, { profiles: RIG_DRIVING_PROFILES });
+      }
+
+      if (pathname === '/api/rigs/rename' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const rigId = String(body.rigId || '').trim();
+        const playerName = String(body.playerName || '').trim();
+        if (!rigId || !playerName) {
+          return sendJson(res, 400, { ok: false, error: '請指定機台並輸入新的遊戲內使用者名稱' });
+        }
+        const rig = rigManager.rigs.get(rigId);
+        if (!rig) {
+          return sendJson(res, 404, { ok: false, error: `找不到機台：${rigId}` });
+        }
+        if (rig.online) {
+          const cmdRes = await rigManager.sendCommand(rigId, 'set_player_name', { playerName });
+          if (!cmdRes.ok) {
+            return sendJson(res, 500, { ok: false, error: cmdRes.error || '更新機台名稱失敗' });
+          }
+          rig.playerName = playerName.slice(0, 40);
+          rigManager.broadcastRigsUpdate();
+          return sendJson(res, 200, {
+            ok: true,
+            rigId,
+            playerName: rig.playerName,
+            rigs: rigManager.listRigs(false)
+          });
+        }
+        rig.playerName = playerName.slice(0, 40);
+        rigManager.broadcastRigsUpdate();
+        return sendJson(res, 200, {
+          ok: true,
+          rigId,
+          playerName: rig.playerName,
+          offlineUpdated: true,
           rigs: rigManager.listRigs(false)
         });
+      }
+
+      if (pathname === '/api/rigs/apply-preset' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        let rigIds = Array.isArray(body.rigIds) ? body.rigIds : (body.rigId ? [body.rigId] : []);
+        if (body.all) {
+          rigIds = rigManager.listRigs().filter((r) => r.online).map((r) => r.rigId);
+        }
+        if (!rigIds.length) {
+          return sendJson(res, 400, { ok: false, error: '請指定至少一台在線機台' });
+        }
+        const payload = {
+          profileId: body.profileId || '',
+          assists: body.assists || undefined,
+          controls: body.controls || undefined,
+          video: body.video || undefined
+        };
+        if (!payload.profileId && !payload.assists && !payload.controls && !payload.video) {
+          return sendJson(res, 400, { ok: false, error: '請選擇駕駛難度預設或提供要同步的設定項目' });
+        }
+        const results = await rigManager.dispatchBatch(
+          rigIds.map((rigId) => ({ rigId, action: 'apply_preset', payload }))
+        );
+        return sendJson(res, 200, {
+          ok: results.every((r) => r.ok),
+          results,
+          rigs: rigManager.listRigs(false)
+        });
+      }
+
+      if (pathname === '/api/rigs/timer' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const rigId = String(body.rigId || '').trim();
+        if (!rigId) {
+          return sendJson(res, 400, { ok: false, error: '請指定要設定計時器的機台' });
+        }
+        try {
+          const timer = rigManager.setRigTimer(rigId, body);
+          return sendJson(res, 200, {
+            ok: true,
+            rigId,
+            timer,
+            rigs: rigManager.listRigs(false)
+          });
+        } catch (err) {
+          return sendJson(res, 400, { ok: false, error: err.message });
+        }
       }
 
       if (pathname === '/api/rigs/validate' && req.method === 'POST') {
@@ -1052,6 +1212,7 @@ function createServer(overrideConfig) {
               carId: a.carId,
               skinId: a.skinId || '',
               playerName: a.playerName || undefined,
+              profileId: a.profileId || '',
               sessionMode: body.sessionMode || 'practice',
               weather: body.weather || config.defaultWeather,
               weatherFxType: body.weatherFxType,
@@ -1104,6 +1265,7 @@ function createServer(overrideConfig) {
               carId: a.carId,
               skinId: a.skinId || '',
               playerName: a.playerName || undefined,
+              profileId: a.profileId || '',
               team: a.team || '',
               autoDrive: body.autoDrive !== false
             }
@@ -1157,6 +1319,78 @@ function createServer(overrideConfig) {
         return sendJson(res, 200, { ok: results.every((r) => r.ok), results });
       }
 
+      // --- Historical Lap Records & Race Results APIs ---
+      if (pathname === '/api/records/laps' && req.method === 'GET') {
+        const trackKey = reqUrl.searchParams.get('trackKey') || '';
+        const carId = reqUrl.searchParams.get('carId') || '';
+        const search = reqUrl.searchParams.get('search') || '';
+        const limit = Number(reqUrl.searchParams.get('limit') || 100);
+        return sendJson(res, 200, recordsStore.listLaps({ trackKey, carId, search, limit }));
+      }
+
+      if (pathname === '/api/records/races' && req.method === 'GET') {
+        const limit = Number(reqUrl.searchParams.get('limit') || 50);
+        return sendJson(res, 200, recordsStore.listRaceResults(limit));
+      }
+
+      if (pathname === '/api/records/export' && req.method === 'GET') {
+        const kind = reqUrl.searchParams.get('type') || 'laps';
+        if (kind === 'race') {
+          const id = reqUrl.searchParams.get('id') || '';
+          const exported = recordsStore.exportRaceResultCsv(id);
+          if (!exported) return sendJson(res, 404, { ok: false, error: '找不到指定的比賽成績單' });
+          res.writeHead(200, {
+            'Content-Type': 'text/csv; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${exported.filename}"`,
+            'Cache-Control': 'no-store'
+          });
+          return res.end(exported.csv);
+        }
+        const trackKey = reqUrl.searchParams.get('trackKey') || '';
+        const carId = reqUrl.searchParams.get('carId') || '';
+        const csv = recordsStore.exportLapsCsv({ trackKey, carId });
+        res.writeHead(200, {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="lap-records.csv"',
+          'Cache-Control': 'no-store'
+        });
+        return res.end(csv);
+      }
+
+      if (pathname === '/api/records/save-current' && req.method === 'POST') {
+        const st = raceServer.getState();
+        const rt = st.config || {};
+        const entries = (st.leaderboard || []).map((c) => ({
+          ...c,
+          carName: resolveCarDisplayName(c.carModel)
+        }));
+        if (!entries.length) {
+          return sendJson(res, 400, { ok: false, error: '目前場上尚無可儲存的車手成績' });
+        }
+        const saved = recordsStore.recordRaceResult({
+          serverName: rt.serverName || (st.session && st.session.serverName) || 'AC RACE HUB',
+          trackId: rt.trackId || (st.session && st.session.track) || '',
+          trackConfig: rt.trackConfig || (st.session && st.session.trackConfig) || '',
+          trackName: resolveTrackDisplayName(rt.trackId || (st.session && st.session.track) || '', rt.trackConfig || ''),
+          sessionName: (st.session && st.session.name) || 'Race',
+          sessionTypeName: (st.session && st.session.typeName) || 'Race',
+          entries
+        });
+        rigManager.broadcastUi({ type: 'records_update', kind: 'race', result: saved.result });
+        return sendJson(res, 200, { ok: true, ...saved });
+      }
+
+      if (pathname === '/api/records/delete' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const kind = body.type || 'lap';
+        const id = String(body.id || '').trim();
+        if (!id) return sendJson(res, 400, { ok: false, error: '請指定要刪除的紀錄 ID' });
+        const result = kind === 'race' ? recordsStore.deleteRaceResult(id) : recordsStore.deleteLapRecord(id);
+        if (!result.ok) return sendJson(res, 404, result);
+        rigManager.broadcastUi({ type: 'records_update', kind });
+        return sendJson(res, 200, result);
+      }
+
       // --- Stage 3: AssettoServer Lifecycle & Live Race Control APIs ---
       if (pathname === '/api/race/status' && req.method === 'GET') {
         if (!isAuthed) {
@@ -1185,9 +1419,31 @@ function createServer(overrideConfig) {
         const allRigs = rigManager.listRigs();
 
         if (!entries.length && carPool.length) {
+          const poolCarIds = new Set(carPool.map((c) => c.carId));
+          const usedPerCar = new Map();
+          // Reserve explicit rig entries first when a rig has custom ballast/restrictor set
+          for (const a of assignments) {
+            if (!a || !a.carId || !poolCarIds.has(a.carId)) continue;
+            const b = Math.max(0, Math.min(250, Number(a.ballast || 0)));
+            const r = Math.max(0, Math.min(100, Number(a.restrictor || 0)));
+            if (b > 0 || r > 0) {
+              const rig = allRigs.find((x) => x.rigId === a.rigId);
+              entries.push({
+                model: a.carId,
+                skin: a.skinId || '',
+                driverName: a.playerName || (rig ? rig.playerName : ''),
+                team: a.team || '',
+                guid: (rig && rig.steamGuid) || '',
+                ballast: b,
+                restrictor: r
+              });
+              usedPerCar.set(a.carId, (usedPerCar.get(a.carId) || 0) + 1);
+            }
+          }
           for (const item of carPool) {
             const slots = Math.min(32, Math.max(1, Number(item.slots || 2)));
-            for (let i = 0; i < slots; i++) {
+            const remain = Math.max(0, slots - (usedPerCar.get(item.carId) || 0));
+            for (let i = 0; i < remain; i++) {
               entries.push({
                 model: item.carId,
                 skin: item.skinId || '',
@@ -1309,6 +1565,7 @@ function createServer(overrideConfig) {
                   carId: a.carId,
                   skinId: a.skinId || '',
                   playerName: a.playerName || undefined,
+                  profileId: a.profileId || '',
                   team: a.team || '',
                   cspFeatures: cspFeatures || undefined,
                   autoDrive: body.autoDrive !== false
@@ -1424,6 +1681,7 @@ function createServer(overrideConfig) {
               carId: a.carId,
               skinId: a.skinId || '',
               playerName: a.playerName || undefined,
+              profileId: a.profileId || '',
               team: a.team || '',
               cspFeatures: cspFeatures || undefined,
               autoDrive: body.autoDrive !== false
@@ -1614,13 +1872,18 @@ function createServer(overrideConfig) {
       dryRun: config.dryRun,
       isLocal: true,
       preloadedAssets: assetCache,
-      silent: true
+      silent: true,
+      onPlayerNameChanged: (newName) => {
+        config.playerName = newName;
+        if (!overrideConfig) saveConfig(config);
+      }
     });
     localAgent.start();
     return localAgent;
   };
 
   server.on('close', () => {
+    rigManager.stopTimerLoop();
     for (const token of [...modTransfers.keys()]) {
       cleanupModTransfer(token, true);
     }

@@ -23,12 +23,14 @@ const { EventEmitter } = require('events');
 const { connectWebSocket } = require('./ws');
 const { scanAllAssets } = require('./scanner');
 const { installModArchive } = require('./mods');
+const { applyRigDrivingProfile } = require('./presets');
 const {
   detectSteamGuid,
   fetchServerCspFeatures,
   isAcsRunning,
   launchGame,
   launchMultiplayer,
+  updateRaceIniPlayerName,
   killGame
 } = require('./launcher');
 
@@ -190,6 +192,9 @@ class RigAgent extends EventEmitter {
     this.heartbeatMs = Number(detected.heartbeatMs) || 3000;
     this.reconnectMs = Number(detected.reconnectMs) || 3000;
     this.silent = Boolean(detected.silent);
+    this.configFilePath = options.configFilePath || path.join(__dirname, '..', 'agent-config.json');
+    this.onPlayerNameChanged = typeof options.onPlayerNameChanged === 'function' ? options.onPlayerNameChanged : null;
+    this.activeProfile = detected.activeProfile || '';
 
     this.ws = null;
     this.stopped = false;
@@ -253,6 +258,7 @@ class RigAgent extends EventEmitter {
         lanIps,
         steamGuid: this.steamGuid,
         playerName: this.playerName,
+        activeProfile: this.activeProfile,
         acInstallDir: this.acInstallDir,
         acDocumentsDir: this.acDocumentsDir,
         inGame: this.dryRun ? false : isAcsRunning(),
@@ -272,6 +278,7 @@ class RigAgent extends EventEmitter {
           ip: ips[0] || '127.0.0.1',
           steamGuid: this.steamGuid,
           playerName: this.playerName,
+          activeProfile: this.activeProfile,
           lastSession: this.lastSession,
           timestamp: Date.now()
         });
@@ -335,6 +342,12 @@ class RigAgent extends EventEmitter {
       let inGame = this.dryRun ? false : isAcsRunning();
 
       if (action === 'launch_single') {
+        if (payload.profileId) {
+          try {
+            applyRigDrivingProfile(this.acDocumentsDir, { profileId: payload.profileId });
+            this.activeProfile = payload.profileId;
+          } catch {}
+        }
         result = launchGame(cfg, payload);
         this.lastSession = {
           mode: 'single',
@@ -346,6 +359,12 @@ class RigAgent extends EventEmitter {
         };
         inGame = !this.dryRun ? true : false;
       } else if (action === 'launch_multiplayer') {
+        if (payload.profileId) {
+          try {
+            applyRigDrivingProfile(this.acDocumentsDir, { profileId: payload.profileId });
+            this.activeProfile = payload.profileId;
+          } catch {}
+        }
         let cspFeatures = payload.cspFeatures;
         if (cspFeatures === undefined && !this.dryRun && payload.serverIp) {
           const queried = await fetchServerCspFeatures(payload.serverIp, payload.serverHttpPort || 8081, 2000);
@@ -368,6 +387,58 @@ class RigAgent extends EventEmitter {
           launchedAt: new Date().toISOString()
         };
         inGame = !this.dryRun ? true : false;
+      } else if (action === 'set_player_name') {
+        const cleanName = String(payload.playerName || '').trim();
+        if (!cleanName) throw new Error('請輸入有效的遊戲內使用者名稱');
+        this.playerName = cleanName.slice(0, 40);
+        // Update AC race.ini immediately so both single-player & multiplayer reflect the new name
+        if (this.acDocumentsDir) {
+          try {
+            updateRaceIniPlayerName(this.acDocumentsDir, this.playerName);
+          } catch {}
+        }
+        // Persist name to local config (agent-config.json on remote rigs, or master config via callback)
+        if (this.onPlayerNameChanged) {
+          try { this.onPlayerNameChanged(this.playerName); } catch {}
+        } else if (!this.isLocal && !this.dryRun && this.configFilePath) {
+          try {
+            let savedCfg = {};
+            if (fs.existsSync(this.configFilePath)) {
+              savedCfg = JSON.parse(fs.readFileSync(this.configFilePath, 'utf8'));
+            }
+            savedCfg.playerName = this.playerName;
+            fs.writeFileSync(this.configFilePath, JSON.stringify(savedCfg, null, 2), 'utf8');
+          } catch {}
+        }
+        if (this.ws && this.ws.isOpen()) {
+          this.ws.sendJson({
+            type: 'heartbeat',
+            rigId: this.rigId,
+            inGame,
+            playerName: this.playerName,
+            activeProfile: this.activeProfile,
+            lastSession: this.lastSession,
+            timestamp: Date.now()
+          });
+        }
+        this._log(`已更新遊戲顯示名稱：${this.playerName}`);
+        result = { playerName: this.playerName, updated: true };
+      } else if (action === 'apply_preset') {
+        const applied = applyRigDrivingProfile(this.acDocumentsDir, payload || {});
+        this.activeProfile = applied.profileId || 'custom';
+        if (this.ws && this.ws.isOpen()) {
+          this.ws.sendJson({
+            type: 'heartbeat',
+            rigId: this.rigId,
+            inGame,
+            playerName: this.playerName,
+            activeProfile: this.activeProfile,
+            lastSession: this.lastSession,
+            timestamp: Date.now()
+          });
+        }
+        this._log(`已套用機台駕駛預設：${applied.profileName} (${this.activeProfile})`);
+        result = applied;
       } else if (action === 'kill_game') {
         result = killGame(cfg);
         inGame = false;

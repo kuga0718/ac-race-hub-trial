@@ -2,8 +2,9 @@
 config.json
 agent-config.json
 
-# User-saved local presets & backups
+# User-saved local presets, records DB & backups
 presets/
+data/
 *.bak
 *.hub-orig.bak
 

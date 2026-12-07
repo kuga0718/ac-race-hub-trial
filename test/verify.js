@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const assert = require('assert');
 const fs = require('fs');
@@ -112,6 +112,7 @@ async function run() {
     acInstallDir: mockInstall,
     acDocumentsDir: mockDocs,
     assettoServerDir: mockAssettoServer,
+    recordsFilePath: path.join(tmpDir, 'records.json'),
     playerName: 'TestDriver',
     auth: {},
     dryRun: true
@@ -459,6 +460,51 @@ async function run() {
       const sim2After = rigsAfter.body.rigs.find((r) => r.rigId === 'sim-02');
       assert.strictEqual(sim2After.online, false);
 
+      // Verify rig live player rename (persists to race.ini and updates rigManager)
+      const renameRes = await httpRequest(port, '/api/rigs/rename', 'POST', {
+        rigId: 'sim-01',
+        playerName: 'Kuga Racer 99'
+      });
+      assert.strictEqual(renameRes.status, 200);
+      assert.strictEqual(renameRes.body.ok, true);
+      assert.strictEqual(renameRes.body.playerName, 'Kuga Racer 99');
+      const renamedIni = parseIni(fs.readFileSync(path.join(cfgDir, 'race.ini'), 'utf8'));
+      assert.strictEqual(renamedIni.CAR_0.DRIVER_NAME, 'Kuga Racer 99');
+      assert.strictEqual(renamedIni.REMOTE.NAME, 'Kuga Racer 99');
+
+      // Verify remote driving difficulty preset push to rig (assists + FFB, preserving key bindings)
+      const profRes = await httpRequest(port, '/api/rigs/apply-preset', 'POST', {
+        rigIds: ['sim-01'],
+        profileId: 'kids'
+      });
+      assert.strictEqual(profRes.status, 200);
+      assert.strictEqual(profRes.body.ok, true);
+      const kidsAssists = parseIni(fs.readFileSync(path.join(cfgDir, 'assists.ini'), 'utf8'));
+      assert.strictEqual(kidsAssists.ASSISTS.AUTO_SHIFTER, '1');
+      assert.strictEqual(kidsAssists.ASSISTS.STABILITY_CONTROL, '60');
+      const kidsControls = parseIni(fs.readFileSync(path.join(cfgDir, 'controls.ini'), 'utf8'));
+      assert.strictEqual(kidsControls.STEER.FF_GAIN, '0.4');
+      assert.strictEqual(kidsControls.THROTTLE.AXLE, '5'); // original throttle axle preserved!
+
+      // Verify rig session countdown timer (start -> add -> pause -> clear)
+      const tStart = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'start', minutes: 30, autoKill: true });
+      assert.strictEqual(tStart.status, 200);
+      assert.strictEqual(tStart.body.timer.active, true);
+      assert.strictEqual(tStart.body.timer.autoKill, true);
+      assert.ok(tStart.body.timer.remainingSeconds >= 1795);
+
+      const tAdd = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'add', addMinutes: 15 });
+      assert.strictEqual(tAdd.status, 200);
+      assert.ok(tAdd.body.timer.remainingSeconds >= 2690);
+
+      const tPause = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'pause' });
+      assert.strictEqual(tPause.status, 200);
+      assert.strictEqual(tPause.body.timer.paused, true);
+
+      const tClear = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'clear' });
+      assert.strictEqual(tClear.status, 200);
+      assert.strictEqual(tClear.body.timer.active, false);
+
       // 11. Stage 3: AssettoServer dynamic configs, auto-join (never blocked by offline rig), Auto-Drive, UDP telemetry, and Race Control
       const testUdpListenPort = 18201;
       const raceStart = await httpRequest(port, '/api/race/start', 'POST', {
@@ -467,13 +513,19 @@ async function run() {
         trackConfig: 'drift_stadium',
         carPool: [{ carId: 'ebisu_s15', skinId: 'midnight_gold', slots: 3 }],
         assignments: [
-          { rigId: 'sim-01', carId: 'ebisu_s15', skinId: 'midnight_gold', playerName: 'Driver One' },
+          { rigId: 'sim-01', carId: 'ebisu_s15', skinId: 'midnight_gold', playerName: 'Driver One', ballast: 80, restrictor: 15 },
           { rigId: 'sim-02', carId: 'ebisu_s15', skinId: 'midnight_gold', playerName: 'Driver Two' }
         ],
         practiceMinutes: 15,
         qualifyMinutes: 5,
         raceLaps: 4,
         raceWaitTime: 12,
+        damageMultiplier: 50,
+        fuelRate: 200,
+        tyreWearRate: 200,
+        startRule: 2,
+        reversedGridPositions: 4,
+        stabilityAllowed: true,
         enableWeatherFx: true,
         weatherFxType: 15,
         time: '15:00',
@@ -505,9 +557,18 @@ async function run() {
       assert.strictEqual(srvCfgIni.SERVER.CARS, 'ebisu_s15');
       assert.strictEqual(srvCfgIni.RACE.LAPS, '4');
       assert.strictEqual(srvCfgIni.RACE.WAIT_TIME, '12');
+      assert.strictEqual(srvCfgIni.SERVER.DAMAGE_MULTIPLIER, '50');
+      assert.strictEqual(srvCfgIni.SERVER.FUEL_RATE, '200');
+      assert.strictEqual(srvCfgIni.SERVER.TYRE_WEAR_RATE, '200');
+      assert.strictEqual(srvCfgIni.SERVER.START_RULE, '2');
+      assert.strictEqual(srvCfgIni.SERVER.REVERSED_GRID_RACE_POSITIONS, '4');
+      assert.strictEqual(srvCfgIni.SERVER.MAX_BALLAST_KG, '80');
+      assert.strictEqual(srvCfgIni.SERVER.STABILITY_ALLOWED, '1');
       assert.ok(srvCfgIni.WEATHER_0 && srvCfgIni.WEATHER_6);
       const entryIni = parseIni(fs.readFileSync(path.join(mockAssettoServer, 'cfg', 'entry_list.ini'), 'utf8'));
       assert.ok(entryIni.CAR_0 && entryIni.CAR_1 && entryIni.CAR_2);
+      assert.strictEqual(entryIni.CAR_0.BALLAST, '80');
+      assert.strictEqual(entryIni.CAR_0.RESTRICTOR, '15');
 
       // Attempting to join with a car NOT in the server car pool must be rejected
       const joinBadCar = await httpRequest(port, '/api/race/join-rig', 'POST', {
@@ -615,6 +676,29 @@ async function run() {
         assert.strictEqual(cRes.body.ok, true);
       }
 
+      // Verify historical lap records DB & race results archival + CSV export
+      const lapsRec = await httpRequest(port, '/api/records/laps');
+      assert.strictEqual(lapsRec.status, 200);
+      assert.strictEqual(lapsRec.body.laps.length, 1);
+      assert.strictEqual(lapsRec.body.laps[0].driverName, 'Driver One');
+      assert.strictEqual(lapsRec.body.laps[0].lapTimeMs, 92450);
+
+      const saveRes = await httpRequest(port, '/api/records/save-current', 'POST', {});
+      assert.strictEqual(saveRes.status, 200);
+      assert.strictEqual(saveRes.body.ok, true);
+
+      const racesRec = await httpRequest(port, '/api/records/races');
+      assert.strictEqual(racesRec.status, 200);
+      assert.ok(racesRec.body.races.length >= 1);
+      const savedRaceId = racesRec.body.races[0].id;
+
+      const csvLaps = await httpRequest(port, '/api/records/export?type=laps');
+      assert.strictEqual(csvLaps.status, 200);
+      assert.ok(String(csvLaps.body).includes('Driver One'));
+      const csvRace = await httpRequest(port, `/api/records/export?type=race&id=${encodeURIComponent(savedRaceId)}`);
+      assert.strictEqual(csvRace.status, 200);
+      assert.ok(String(csvRace.body).includes('Driver One'));
+
       const stopRace = await httpRequest(port, '/api/race/stop', 'POST', { killAllRigs: true });
       assert.strictEqual(stopRace.status, 200);
       assert.strictEqual(stopRace.body.state.running, false);
@@ -706,6 +790,12 @@ async function run() {
       assert.strictEqual((await httpRequest(port, '/api/config')).status, 401);
       assert.strictEqual((await httpRequest(port, '/api/launch', 'POST', { trackId: 'ebisu_minami', carId: 'ebisu_s15' })).status, 401);
       assert.strictEqual((await httpRequest(port, '/api/rigs/kill', 'POST', { all: true })).status, 401);
+      assert.strictEqual((await httpRequest(port, '/api/rigs/rename', 'POST', { rigId: 'sim-01', playerName: 'Hack' })).status, 401);
+      assert.strictEqual((await httpRequest(port, '/api/rigs/apply-preset', 'POST', { all: true, profileId: 'pro' })).status, 401);
+      assert.strictEqual((await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'start', minutes: 10 })).status, 401);
+      assert.strictEqual((await httpRequest(port, '/api/records/delete', 'POST', { type: 'lap', id: 'x' })).status, 401);
+      assert.strictEqual((await httpRequest(port, '/api/records/laps')).status, 200);
+      assert.strictEqual((await httpRequest(port, '/api/records/races')).status, 200);
       assert.strictEqual((await httpRequest(port, '/api/race/start', 'POST', { trackId: 'ebisu_minami' })).status, 401);
 
       // Guest /ws/ui connects for live spectator view but receives strictly sanitized rig/race payloads

@@ -586,6 +586,28 @@ function launchGame(config, options) {
   };
 }
 
+function updateRaceIniPlayerName(acDocumentsDir, playerName) {
+  const cleanName = String(playerName || '').trim();
+  if (!acDocumentsDir || !cleanName) return { updated: false };
+  const cfgDir = path.join(acDocumentsDir, 'cfg');
+  const raceIniPath = path.join(cfgDir, 'race.ini');
+  fs.mkdirSync(cfgDir, { recursive: true });
+  let ini = {};
+  if (fs.existsSync(raceIniPath)) {
+    try {
+      ini = parseIni(fs.readFileSync(raceIniPath, 'utf8'));
+    } catch {
+      ini = {};
+    }
+  }
+  ini.CAR_0 = ini.CAR_0 || {};
+  ini.CAR_0.DRIVER_NAME = cleanName;
+  ini.REMOTE = ini.REMOTE || {};
+  ini.REMOTE.NAME = cleanName;
+  fs.writeFileSync(raceIniPath, serializeIni(ini), 'utf8');
+  return { updated: true, raceIniPath, playerName: cleanName };
+}
+
 function killGame(config) {
   if (config.dryRun || process.platform !== 'win32') {
     return { killed: true, simulated: true };
@@ -606,6 +628,7 @@ module.exports = {
   detectSteamGuid,
   writeRaceIni,
   writeMultiplayerRaceIni,
+  updateRaceIniPlayerName,
   timeToSunAngle,
   isAcsRunning,
   launchGame,
