@@ -472,7 +472,8 @@ async function run() {
       assert.strictEqual(renamedIni.CAR_0.DRIVER_NAME, 'Kuga Racer 99');
       assert.strictEqual(renamedIni.REMOTE.NAME, 'Kuga Racer 99');
 
-      // Verify remote driving difficulty preset push to rig (assists + FFB, preserving key bindings)
+      // Verify remote driving difficulty preset push to rig (assists only; preserves each rig's own FFB & key bindings!)
+      const beforeFfb = parseIni(fs.readFileSync(path.join(cfgDir, 'controls.ini'), 'utf8')).STEER.FF_GAIN;
       const profRes = await httpRequest(port, '/api/rigs/apply-preset', 'POST', {
         rigIds: ['sim-01'],
         profileId: 'kids'
@@ -483,7 +484,7 @@ async function run() {
       assert.strictEqual(kidsAssists.ASSISTS.AUTO_SHIFTER, '1');
       assert.strictEqual(kidsAssists.ASSISTS.STABILITY_CONTROL, '60');
       const kidsControls = parseIni(fs.readFileSync(path.join(cfgDir, 'controls.ini'), 'utf8'));
-      assert.strictEqual(kidsControls.STEER.FF_GAIN, '0.4');
+      assert.strictEqual(kidsControls.STEER.FF_GAIN, beforeFfb); // original FFB strength untouched!
       assert.strictEqual(kidsControls.THROTTLE.AXLE, '5'); // original throttle axle preserved!
 
       // Verify rig session countdown timer (start -> add -> pause -> clear)

@@ -1265,7 +1265,7 @@ function renderRigs() {
           </div>
           <div class="rig-inline-row">
             <select class="select" data-rig-profile="${escapeHtml(r.rigId)}">${profileOptionsHtml}</select>
-            <button type="button" class="btn btn-sm" data-rig-apply-profile="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'} title="立即遠端寫入此機台的輔助與方向盤力回饋設定">套用</button>
+            <button type="button" class="btn btn-sm" data-rig-apply-profile="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'} title="立即遠端套用此機台的駕駛輔助難度（保留本機方向盤與 FFB 設定不動）">套用</button>
           </div>
           <select class="select" data-rig-car="${escapeHtml(r.rigId)}">${carOptionsHtml}</select>
           <select class="select" data-rig-skin="${escapeHtml(r.rigId)}">${skinOptionsHtml}</select>
@@ -2036,7 +2036,7 @@ function renderRaceRigs() {
           </div>
           <select class="select" data-rc-rig-car="${escapeHtml(r.rigId)}" ${visibleCars.length ? '' : 'disabled'}>${carOptionsHtml}</select>
           <select class="select" data-rc-rig-skin="${escapeHtml(r.rigId)}" ${visibleCars.length ? '' : 'disabled'}>${skinOptionsHtml}</select>
-          <select class="select" data-rc-rig-profile="${escapeHtml(r.rigId)}" title="進房時自動套用此機台駕駛輔助與力回饋難度">${profileOptionsHtml}</select>
+          <select class="select" data-rc-rig-profile="${escapeHtml(r.rigId)}" title="進房時自動套用此機台駕駛輔助難度（不動方向盤與 FFB）">${profileOptionsHtml}</select>
           <div class="rig-bop-row">
             <label class="rig-bop-cell">
               <span>配重kg</span>
