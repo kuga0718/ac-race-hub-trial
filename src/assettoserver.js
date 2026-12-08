@@ -799,16 +799,16 @@ class AssettoServerManager extends EventEmitter {
   }
 
   /**
-   * Immediately jumps into the Race session with a short WaitTime (default 6s),
-   * triggering Assetto Corsa's 5-red-lights starting countdown right away without waiting 30-45s!
+   * Immediately jumps into the Race session with a short WaitTime (default 10s:
+   * ~3s client grid transition + ~2s driver ready + 5s for the 5 red lights sequence).
    */
-  async startRaceLights(waitSeconds = 6) {
+  async startRaceLights(waitSeconds = 10) {
     if (!this.running || !this.runtimeConfig) throw new Error('AssettoServer 尚未啟動');
     if (!this.udpPlugin || !this.udpPlugin.running) {
       throw new Error('UDP Plugin 尚未就緒，無法切換五盞紅燈倒數');
     }
 
-    const waitTime = Math.min(30, Math.max(5, Math.round(Number(waitSeconds || 6))));
+    const waitTime = Math.min(60, Math.max(5, Math.round(Number(waitSeconds || 10))));
     const sessions = Array.isArray(this.runtimeConfig.sessions) ? this.runtimeConfig.sessions : [];
     const raceSession = sessions.find((s) => s.type === 3);
     if (!raceSession) {
@@ -842,7 +842,7 @@ class AssettoServerManager extends EventEmitter {
     this.lastCommandResult = {
       command: 'RESTART_SESSION',
       via: 'UDP',
-      reply: `目前為純正賽房間（index 0），已重開正賽（等待 ${this.runtimeConfig.raceWaitTime || 15} 秒；若要隨時一鍵 6 秒紅燈，開房時請保留練習賽 1 分鐘以上）`,
+      reply: `目前為純正賽房間（index 0），已重開正賽（等待 ${this.runtimeConfig.raceWaitTime || 15} 秒；若要隨時一鍵紅燈起跑，開房時請保留練習賽 1 分鐘以上）`,
       at: new Date().toISOString()
     };
     this._pushLog('[RACE CONTROL] 純正賽房間 (index=0) 已送出重開賽段 (ACSP_RESTART_SESSION)');

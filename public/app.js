@@ -3124,7 +3124,10 @@ function bindEvents() {
     $('btnFloatingToggle').textContent = collapsed ? '展開' : '收合';
   });
   $('btnFloatingGoRace').addEventListener('click', () => switchTab('race'));
-  $('btnFloatingStartLights').addEventListener('click', () => sendRaceCommand({ action: 'start_race_lights', waitTime: 6 }));
+  $('btnFloatingStartLights').addEventListener('click', () => {
+    const waitTime = Number($('rcQuickLightsSec') ? $('rcQuickLightsSec').value : 10) || 10;
+    sendRaceCommand({ action: 'start_race_lights', waitTime });
+  });
   $('btnFloatingPit').addEventListener('click', () => {
     const carId = $('floatingCarSelect').value;
     if (carId === '') return showToast('目前沒有可傳回 Pit 的在線車輛');
@@ -3431,7 +3434,10 @@ function bindEvents() {
     if (!ids.length) return showToast('請先勾選至少一台在線機台');
     joinRigToRace(ids);
   });
-  $('btnRcStartLights').addEventListener('click', () => sendRaceCommand({ action: 'start_race_lights', waitTime: 6 }));
+  $('btnRcStartLights').addEventListener('click', () => {
+    const waitTime = Number($('rcQuickLightsSec') ? $('rcQuickLightsSec').value : 10) || 10;
+    sendRaceCommand({ action: 'start_race_lights', waitTime });
+  });
   $('btnRcNextSession').addEventListener('click', () => sendRaceCommand({ action: 'next_session' }));
   $('btnRcRestartSession').addEventListener('click', () => sendRaceCommand({ action: 'restart_session' }));
   $('btnRcSetTime').addEventListener('click', () => sendRaceCommand({ action: 'set_time', time: $('rcLiveTime').value }));

@@ -656,7 +656,7 @@ async function run() {
       assert.strictEqual(raceStatus.body.leaderboard[0].bestLapMs, 92450);
 
       // Verify Race Control commands
-      const lightsRes = await httpRequest(port, '/api/race/command', 'POST', { action: 'start_race_lights', waitTime: 6 });
+      const lightsRes = await httpRequest(port, '/api/race/command', 'POST', { action: 'start_race_lights', waitTime: 10 });
       assert.strictEqual(lightsRes.status, 200);
       assert.strictEqual(lightsRes.body.ok, true);
       assert.strictEqual(lightsRes.body.result.via, 'UDP');

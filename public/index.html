@@ -546,8 +546,14 @@
             <div class="race-session-title" id="rcSessionTitle">尚未開房</div>
             <div class="card-meta" id="rcSessionMeta">啟動賽事伺服器後將即時顯示賽段、氣溫與連線車況</div>
           </div>
-          <div class="admin-only" style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-gold" id="btnRcStartLights" title="立即跳轉正賽起跑格並於 6 秒後亮起五盞紅燈倒數">🚦 一鍵正賽紅燈起跑 (6秒)</button>
+          <div class="admin-only" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select class="select" id="rcQuickLightsSec" style="width:auto;min-width:116px;min-height:40px;padding:6px 10px;font-size:13px;" title="設定一鍵正賽起跑等待秒數（含切回起跑格與 5 盞紅燈亮燈時間）">
+              <option value="8">起跑 8 秒</option>
+              <option value="10" selected>起跑 10 秒 (推薦)</option>
+              <option value="12">起跑 12 秒</option>
+              <option value="15">起跑 15 秒</option>
+            </select>
+            <button class="btn btn-gold" id="btnRcStartLights" title="立即跳轉正賽起跑格並進入五盞紅燈倒數">🚦 一鍵正賽紅燈起跑</button>
             <button class="btn" id="btnRcNextSession">切換下一賽段 (練習→排位→正賽)</button>
             <button class="btn" id="btnRcRestartSession">重新開始目前賽段</button>
           </div>
@@ -1195,6 +1201,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/app.js?v=20261208a"></script>
+  <script src="/app.js?v=20261208b"></script>
 </body>
 </html>

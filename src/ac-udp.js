@@ -299,10 +299,10 @@ class AcUdpPlugin extends EventEmitter {
 
   /**
    * Sends ACSP_SET_SESSION_INFO (205) to dynamically update a session's settings
-   * (e.g. set Race WaitTime to 6 seconds to immediately trigger the 5-red-lights countdown)
+   * (e.g. set Race WaitTime to 10 seconds = ~3s grid load + ~2s ready + 5s 5-red-lights)
    * and immediately switch to that session.
    */
-  sendSetSessionInfo({ sessionIndex, name = 'Race', sessionType = 3, laps = 5, timeMinutes = 0, waitTime = 6 }) {
+  sendSetSessionInfo({ sessionIndex, name = 'Race', sessionType = 3, laps = 5, timeMinutes = 0, waitTime = 10 }) {
     const nameBuf = encodeUtf32String(String(name || 'Race'));
     const tail = Buffer.alloc(1 + 4 + 4 + 4);
     tail.writeUInt8(Number(sessionType) & 0xff, 0);
