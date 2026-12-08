@@ -398,6 +398,68 @@ async function run() {
         });
         assert.strictEqual(syncDup.status, 200);
         assert.strictEqual(syncDup.body.alreadySynced, true);
+
+        // Fleet-wide Mod Unify (missing + cleanReplace overwrite_mods) & Synchronized Toggle/Delete
+        const unifyCarDir = path.join(mockInstall, 'content', 'cars', 'unify_gtr_mod');
+        fs.mkdirSync(path.join(unifyCarDir, 'ui'), { recursive: true });
+        fs.writeFileSync(path.join(unifyCarDir, 'ui', 'ui_car.json'), '{"name": "Unify R34 GT-R", "brand": "Nissan"}');
+        fs.writeFileSync(path.join(unifyCarDir, 'v1.txt'), 'v1');
+
+        const modsBeforeUnify = await httpRequest(port, '/api/mods');
+        assert.strictEqual(modsBeforeUnify.status, 200);
+        assert.strictEqual(modsBeforeUnify.body.summary.isUnified, false);
+        assert.ok(modsBeforeUnify.body.summary.missingItemsCount >= 1);
+
+        const unifyMissingRes = await httpRequest(port, '/api/mods/unify', 'POST', { mode: 'missing' });
+        assert.strictEqual(unifyMissingRes.status, 200);
+        assert.strictEqual(unifyMissingRes.body.ok, true);
+        assert.ok(fs.existsSync(path.join(rig2Install, 'content', 'cars', 'unify_gtr_mod', 'v1.txt')));
+
+        const modsAfterUnify = await httpRequest(port, '/api/mods');
+        assert.strictEqual(modsAfterUnify.body.summary.isUnified, true);
+        assert.strictEqual(modsAfterUnify.body.summary.missingItemsCount, 0);
+
+        // Plant a stale file on rig2 and an updated file on Master, then verify overwrite_mods cleanReplace removes stale file
+        fs.writeFileSync(path.join(rig2Install, 'content', 'cars', 'unify_gtr_mod', 'stale_old.txt'), 'stale');
+        fs.writeFileSync(path.join(unifyCarDir, 'v2_updated.txt'), 'v2');
+        const unifyOverwriteRes = await httpRequest(port, '/api/mods/unify', 'POST', { mode: 'overwrite_mods' });
+        assert.strictEqual(unifyOverwriteRes.status, 200);
+        assert.strictEqual(unifyOverwriteRes.body.ok, true);
+        assert.ok(fs.existsSync(path.join(rig2Install, 'content', 'cars', 'unify_gtr_mod', 'v2_updated.txt')));
+        assert.strictEqual(fs.existsSync(path.join(rig2Install, 'content', 'cars', 'unify_gtr_mod', 'stale_old.txt')), false);
+
+        // Fleet-wide synchronized disable, re-enable, and delete
+        const syncToggleOff = await httpRequest(port, '/api/mods/toggle', 'POST', {
+          type: 'car',
+          id: 'unify_gtr_mod',
+          enable: false,
+          syncRigs: true
+        });
+        assert.strictEqual(syncToggleOff.status, 200);
+        assert.ok(syncToggleOff.body.syncResults.every((r) => r.ok));
+        assert.strictEqual(fs.existsSync(path.join(rig2Install, 'content', 'cars', 'unify_gtr_mod')), false);
+        assert.ok(fs.existsSync(path.join(rig2Install, 'content', 'cars_disabled', 'unify_gtr_mod')));
+
+        const syncToggleOn = await httpRequest(port, '/api/mods/toggle', 'POST', {
+          type: 'car',
+          id: 'unify_gtr_mod',
+          enable: true,
+          syncRigs: true
+        });
+        assert.strictEqual(syncToggleOn.status, 200);
+        assert.ok(syncToggleOn.body.syncResults.every((r) => r.ok));
+        assert.ok(fs.existsSync(path.join(rig2Install, 'content', 'cars', 'unify_gtr_mod')));
+
+        const syncDelRes = await httpRequest(port, '/api/mods/delete', 'POST', {
+          type: 'car',
+          id: 'unify_gtr_mod',
+          disabled: false,
+          syncRigs: true
+        });
+        assert.strictEqual(syncDelRes.status, 200);
+        assert.ok(syncDelRes.body.syncResults.every((r) => r.ok));
+        assert.strictEqual(fs.existsSync(path.join(mockInstall, 'content', 'cars', 'unify_gtr_mod')), false);
+        assert.strictEqual(fs.existsSync(path.join(rig2Install, 'content', 'cars', 'unify_gtr_mod')), false);
       }
 
       // Multiplayer launch targeting sim-01 should succeed & write [REMOTE] ACTIVE=1
@@ -487,7 +549,13 @@ async function run() {
       assert.strictEqual(kidsControls.STEER.FF_GAIN, beforeFfb); // original FFB strength untouched!
       assert.strictEqual(kidsControls.THROTTLE.AXLE, '5'); // original throttle axle preserved!
 
-      // Verify rig session countdown timer (start -> add -> pause -> clear)
+      // Verify rig session countdown timer (10m -> 30m -> add -> pause -> unlimited -> clear)
+      const tStart10 = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'start', minutes: 10, autoKill: true });
+      assert.strictEqual(tStart10.status, 200);
+      assert.strictEqual(tStart10.body.timer.active, true);
+      assert.strictEqual(tStart10.body.timer.mode, 'countdown');
+      assert.ok(tStart10.body.timer.remainingSeconds >= 595 && tStart10.body.timer.remainingSeconds <= 600);
+
       const tStart = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'start', minutes: 30, autoKill: true });
       assert.strictEqual(tStart.status, 200);
       assert.strictEqual(tStart.body.timer.active, true);
@@ -501,6 +569,22 @@ async function run() {
       const tPause = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'pause' });
       assert.strictEqual(tPause.status, 200);
       assert.strictEqual(tPause.body.timer.paused, true);
+
+      const tUnlimited = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'unlimited' });
+      assert.strictEqual(tUnlimited.status, 200);
+      assert.strictEqual(tUnlimited.body.timer.active, true);
+      assert.strictEqual(tUnlimited.body.timer.mode, 'unlimited');
+      assert.strictEqual(tUnlimited.body.timer.autoKill, false);
+      assert.ok(typeof tUnlimited.body.timer.elapsedSeconds === 'number');
+
+      const tUnlimPause = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'pause' });
+      assert.strictEqual(tUnlimPause.status, 200);
+      assert.strictEqual(tUnlimPause.body.timer.paused, true);
+      assert.strictEqual(tUnlimPause.body.timer.mode, 'unlimited');
+
+      const tUnlimResume = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'resume' });
+      assert.strictEqual(tUnlimResume.status, 200);
+      assert.strictEqual(tUnlimResume.body.timer.paused, false);
 
       const tClear = await httpRequest(port, '/api/rigs/timer', 'POST', { rigId: 'sim-01', action: 'clear' });
       assert.strictEqual(tClear.status, 200);

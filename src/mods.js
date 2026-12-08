@@ -138,7 +138,25 @@ function copyDirMerge(srcDir, destDir) {
   return count;
 }
 
-function detectAndInstall(stagingDir, acInstallDir, fallbackName) {
+function copyModItemDir(src, dest, cleanReplace = false) {
+  if (cleanReplace) {
+    if (fs.existsSync(dest)) {
+      fs.rmSync(dest, { recursive: true, force: true });
+    }
+    const parentDir = path.dirname(dest);
+    const parentName = path.basename(parentDir).toLowerCase();
+    if (parentName === 'cars' || parentName === 'tracks') {
+      const disabledSibling = path.join(path.dirname(parentDir), `${parentName}_disabled`, path.basename(dest));
+      if (fs.existsSync(disabledSibling)) {
+        fs.rmSync(disabledSibling, { recursive: true, force: true });
+      }
+    }
+  }
+  return copyDirMerge(src, dest);
+}
+
+function detectAndInstall(stagingDir, acInstallDir, fallbackName, options = {}) {
+  const cleanReplace = Boolean(options.cleanReplace);
   const installed = [];
 
   // Unwrap single wrapper folder chains (up to 4 levels deep) unless current level is already recognizable
@@ -164,28 +182,35 @@ function detectAndInstall(stagingDir, acInstallDir, fallbackName) {
 
       const srcRoot = path.join(current, entry.name);
       const destRoot = path.join(acInstallDir, lower);
-      const filesCopied = copyDirMerge(srcRoot, destRoot);
 
       // Record granular car/track names if inside content/
       if (lower === 'content') {
         const carsDir = path.join(srcRoot, 'cars');
         if (fs.existsSync(carsDir)) {
           for (const c of listEntries(carsDir).filter((x) => x.isDirectory())) {
-            installed.push({ type: 'car', id: c.name, target: `content/cars/${c.name}` });
+            const cSrc = path.join(carsDir, c.name);
+            const cDest = path.join(destRoot, 'cars', c.name);
+            const filesCopied = copyModItemDir(cSrc, cDest, cleanReplace && isCarDir(cSrc));
+            installed.push({ type: 'car', id: c.name, target: `content/cars/${c.name}`, filesCopied });
           }
         }
         const tracksDir = path.join(srcRoot, 'tracks');
         if (fs.existsSync(tracksDir)) {
           for (const t of listEntries(tracksDir).filter((x) => x.isDirectory())) {
-            installed.push({ type: 'track', id: t.name, target: `content/tracks/${t.name}` });
+            const tSrc = path.join(tracksDir, t.name);
+            const tDest = path.join(destRoot, 'tracks', t.name);
+            const filesCopied = copyModItemDir(tSrc, tDest, cleanReplace && isTrackDir(tSrc));
+            installed.push({ type: 'track', id: t.name, target: `content/tracks/${t.name}`, filesCopied });
           }
         }
         const otherContent = listEntries(srcRoot)
           .filter((x) => x.isDirectory() && !['cars', 'tracks'].includes(x.name.toLowerCase()));
         for (const o of otherContent) {
-          installed.push({ type: 'content', id: o.name, target: `content/${o.name}` });
+          const filesCopied = copyDirMerge(path.join(srcRoot, o.name), path.join(destRoot, o.name));
+          installed.push({ type: 'content', id: o.name, target: `content/${o.name}`, filesCopied });
         }
       } else {
+        const filesCopied = copyDirMerge(srcRoot, destRoot);
         installed.push({ type: lower, id: lower, target: lower, filesCopied });
       }
     }
@@ -200,7 +225,7 @@ function detectAndInstall(stagingDir, acInstallDir, fallbackName) {
   if (isCarDir(current)) {
     const carId = current === stagingDir ? cleanFallback : path.basename(current);
     const dest = path.join(acInstallDir, 'content', 'cars', carId);
-    const filesCopied = copyDirMerge(current, dest);
+    const filesCopied = copyModItemDir(current, dest, cleanReplace);
     installed.push({ type: 'car', id: carId, target: `content/cars/${carId}`, filesCopied });
     return installed;
   }
@@ -208,7 +233,7 @@ function detectAndInstall(stagingDir, acInstallDir, fallbackName) {
   if (isTrackDir(current)) {
     const trackId = current === stagingDir ? cleanFallback : path.basename(current);
     const dest = path.join(acInstallDir, 'content', 'tracks', trackId);
-    const filesCopied = copyDirMerge(current, dest);
+    const filesCopied = copyModItemDir(current, dest, cleanReplace);
     installed.push({ type: 'track', id: trackId, target: `content/tracks/${trackId}`, filesCopied });
     return installed;
   }
@@ -219,28 +244,28 @@ function detectAndInstall(stagingDir, acInstallDir, fallbackName) {
     const subPath = path.join(current, entry.name);
     if (isCarDir(subPath)) {
       const dest = path.join(acInstallDir, 'content', 'cars', entry.name);
-      const filesCopied = copyDirMerge(subPath, dest);
+      const filesCopied = copyModItemDir(subPath, dest, cleanReplace);
       installed.push({ type: 'car', id: entry.name, target: `content/cars/${entry.name}`, filesCopied });
     } else if (isTrackDir(subPath)) {
       const dest = path.join(acInstallDir, 'content', 'tracks', entry.name);
-      const filesCopied = copyDirMerge(subPath, dest);
+      const filesCopied = copyModItemDir(subPath, dest, cleanReplace);
       installed.push({ type: 'track', id: entry.name, target: `content/tracks/${entry.name}`, filesCopied });
     } else if (hasAcRootLayout(subPath)) {
-      installed.push(...detectAndInstall(subPath, acInstallDir, entry.name));
+      installed.push(...detectAndInstall(subPath, acInstallDir, entry.name, options));
     }
   }
 
   return installed;
 }
 
-function installModArchive(acInstallDir, archiveFilePath, originalFilename) {
+function installModArchive(acInstallDir, archiveFilePath, originalFilename, options = {}) {
   if (!acInstallDir || !fs.existsSync(path.join(acInstallDir, 'content'))) {
     throw new Error('請先設定有效的 Assetto Corsa 安裝路徑');
   }
   const stagingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-hub-mod-'));
   try {
     const { extractor } = extractArchive(archiveFilePath, stagingDir, originalFilename);
-    const installed = detectAndInstall(stagingDir, acInstallDir, originalFilename);
+    const installed = detectAndInstall(stagingDir, acInstallDir, originalFilename, options);
     if (!installed.length) {
       throw new Error('解壓縮完成，但無法自動辨識其中的車輛／賽道／content 結構，請確認壓縮檔內容');
     }

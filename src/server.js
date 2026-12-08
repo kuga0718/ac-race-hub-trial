@@ -835,11 +835,22 @@ function createServer(overrideConfig) {
               .map((r) => ({ rigId: r.rigId, name: r.name }));
             return { ...item, missingOnRigs };
           });
+        const cars = annotate(base.cars, 'car');
+        const tracks = annotate(base.tracks, 'track');
+        const allEnabled = [...cars, ...tracks].filter((x) => x.enabled);
+        const missingItemsCount = allEnabled.filter((x) => x.missingOnRigs && x.missingOnRigs.length > 0).length;
+        const nonKunosCount = allEnabled.filter((x) => !x.isKunos).length;
         return sendJson(res, 200, {
           ...base,
           extractors: isAuthed ? base.extractors : {},
-          cars: annotate(base.cars, 'car'),
-          tracks: annotate(base.tracks, 'track'),
+          cars,
+          tracks,
+          summary: {
+            remoteOnlineCount: remoteRigs.length,
+            missingItemsCount,
+            nonKunosCount,
+            isUnified: remoteRigs.length > 0 && missingItemsCount === 0
+          },
           remoteOnlineRigs: remoteRigs.map((r) => ({ rigId: r.rigId, name: r.name, ip: isAuthed ? r.ip : '' }))
         });
       }
@@ -853,10 +864,12 @@ function createServer(overrideConfig) {
           filename = String(rawHeader);
         }
         const syncHeader = String(req.headers['x-sync-rigs'] || reqUrl.searchParams.get('syncRigs') || '').trim();
+        const cleanReplace = String(req.headers['x-clean-replace'] || reqUrl.searchParams.get('cleanReplace') || '1').trim() !== '0';
         const { tmpFile } = await streamRequestToTempFile(req, filename);
         try {
-          const result = installModArchive(config.acInstallDir, tmpFile, filename);
+          const result = installModArchive(config.acInstallDir, tmpFile, filename, { cleanReplace });
           assetCache = scanAllAssets(config.acInstallDir);
+          if (localAgent) localAgent.updateAssets(assetCache);
 
           let syncResults = null;
           if (syncHeader) {
@@ -865,7 +878,7 @@ function createServer(overrideConfig) {
               : syncHeader.split(',').map((s) => s.trim()).filter(Boolean);
             const targets = getRemoteOnlineRigs(filterIds).map((r) => r.rigId);
             syncResults = targets.length
-              ? await syncFileToRigs(tmpFile, filename, targets, { source: 'upload' })
+              ? await syncFileToRigs(tmpFile, filename, targets, { source: 'upload', cleanReplace })
               : [];
           }
 
@@ -917,8 +930,9 @@ function createServer(overrideConfig) {
         }
 
         const packed = packModItemToZip(config.acInstallDir, type, id);
+        const cleanReplace = Boolean(body.cleanReplace !== undefined ? body.cleanReplace : body.force);
         try {
-          const results = await syncFileToRigs(packed.zipPath, packed.filename, targets, { type, id });
+          const results = await syncFileToRigs(packed.zipPath, packed.filename, targets, { type, id, cleanReplace });
           return sendJson(res, 200, {
             ok: results.every((r) => r.ok),
             type,
@@ -930,6 +944,100 @@ function createServer(overrideConfig) {
         } finally {
           try { fs.unlinkSync(packed.zipPath); } catch {}
         }
+      }
+
+      if (pathname === '/api/mods/unify' && req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const mode = String(body.mode || 'missing').trim(); // 'missing' | 'overwrite_mods'
+        const remoteRigs = getRemoteOnlineRigs();
+        if (!remoteRigs.length) {
+          return sendJson(res, 400, { ok: false, error: '目前沒有在線的遠端模擬器分機可供統一同步' });
+        }
+        const base = listManagedMods(config.acInstallDir);
+        const enabledItems = [
+          ...base.tracks.filter((t) => t.enabled).map((t) => ({ ...t, type: 'track' })),
+          ...base.cars.filter((c) => c.enabled).map((c) => ({ ...c, type: 'car' }))
+        ];
+
+        const tasks = [];
+        for (const item of enabledItems) {
+          if (mode === 'overwrite_mods') {
+            if (item.isKunos && !body.includeKunos) continue;
+            tasks.push({
+              type: item.type,
+              id: item.id,
+              name: item.name,
+              rigIds: remoteRigs.map((r) => r.rigId),
+              cleanReplace: true
+            });
+          } else {
+            if (body.modsOnly && item.isKunos) continue;
+            const missingRigIds = remoteRigs
+              .filter((r) => {
+                if (!r.assets) return true;
+                return item.type === 'car' ? !r.assets.carIds.has(item.id) : !r.assets.trackIds.has(item.id);
+              })
+              .map((r) => r.rigId);
+            if (missingRigIds.length) {
+              tasks.push({
+                type: item.type,
+                id: item.id,
+                name: item.name,
+                rigIds: missingRigIds,
+                cleanReplace: true
+              });
+            }
+          }
+        }
+
+        if (!tasks.length) {
+          return sendJson(res, 200, {
+            ok: true,
+            mode,
+            syncedItems: [],
+            message: mode === 'overwrite_mods'
+              ? '目前主控沒有第三方非原廠 Mod 需要強制覆蓋更新'
+              : '所有在線分機的賽道與車輛皆已與主控台 100% 統一！'
+          });
+        }
+
+        const syncedItems = [];
+        for (const t of tasks) {
+          try {
+            const packed = packModItemToZip(config.acInstallDir, t.type, t.id);
+            try {
+              const results = await syncFileToRigs(packed.zipPath, packed.filename, t.rigIds, {
+                type: t.type,
+                id: t.id,
+                cleanReplace: t.cleanReplace
+              });
+              syncedItems.push({
+                type: t.type,
+                id: t.id,
+                name: t.name,
+                sizeBytes: packed.sizeBytes,
+                ok: results.every((r) => r.ok),
+                results
+              });
+            } finally {
+              try { fs.unlinkSync(packed.zipPath); } catch {}
+            }
+          } catch (err) {
+            syncedItems.push({
+              type: t.type,
+              id: t.id,
+              name: t.name,
+              ok: false,
+              error: err.message
+            });
+          }
+        }
+
+        return sendJson(res, 200, {
+          ok: syncedItems.every((s) => s.ok),
+          mode,
+          syncedItems
+        });
       }
 
       if (pathname === '/api/mods/sync-missing' && req.method === 'POST') {
@@ -1022,12 +1130,28 @@ function createServer(overrideConfig) {
 
       if (pathname === '/api/mods/toggle' && req.method === 'POST') {
         const body = await readJsonBody(req);
-        const result = toggleMod(config.acInstallDir, body.type, body.id, Boolean(body.enable));
+        const enable = Boolean(body.enable);
+        const result = toggleMod(config.acInstallDir, body.type, body.id, enable);
         assetCache = scanAllAssets(config.acInstallDir);
+        if (localAgent) localAgent.updateAssets(assetCache);
+        let syncResults = null;
+        if (body.syncRigs) {
+          const targets = getRemoteOnlineRigs().map((r) => r.rigId);
+          syncResults = targets.length
+            ? await rigManager.dispatchBatch(
+                targets.map((rigId) => ({
+                  rigId,
+                  action: 'toggle_mod',
+                  payload: { type: body.type, id: body.id, enable }
+                }))
+              )
+            : [];
+        }
         return sendJson(res, 200, {
           ...result,
           trackCount: assetCache.tracks.length,
-          carCount: assetCache.cars.length
+          carCount: assetCache.cars.length,
+          syncResults
         });
       }
 
@@ -1035,10 +1159,25 @@ function createServer(overrideConfig) {
         const body = await readJsonBody(req);
         const result = deleteMod(config.acInstallDir, body.type, body.id, Boolean(body.disabled));
         assetCache = scanAllAssets(config.acInstallDir);
+        if (localAgent) localAgent.updateAssets(assetCache);
+        let syncResults = null;
+        if (body.syncRigs) {
+          const targets = getRemoteOnlineRigs().map((r) => r.rigId);
+          syncResults = targets.length
+            ? await rigManager.dispatchBatch(
+                targets.map((rigId) => ({
+                  rigId,
+                  action: 'delete_mod',
+                  payload: { type: body.type, id: body.id }
+                }))
+              )
+            : [];
+        }
         return sendJson(res, 200, {
           ...result,
           trackCount: assetCache.tracks.length,
-          carCount: assetCache.cars.length
+          carCount: assetCache.cars.length,
+          syncResults
         });
       }
 

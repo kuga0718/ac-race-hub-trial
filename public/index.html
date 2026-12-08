@@ -13,7 +13,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700;800&family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,700;1,900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=20261208a" />
+  <link rel="stylesheet" href="/styles.css?v=20261208d" />
 </head>
 <body class="tab-drive-active">
   <header class="topbar">
@@ -66,6 +66,68 @@
     </section>
     <!-- ==================== TAB 1: DRIVE ==================== -->
     <div class="tab-panel active" id="tab-drive">
+      <section class="section admin-only single-ctrl-section" id="singleCtrlSection">
+        <div class="section-header" style="margin-bottom:10px;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="step-tag">SINGLE CONTROL</span>
+            <span class="section-title">單機即時控台（選機台 · 改名 · 輔助難度 · 計時器 · 一鍵換車重開）</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="badge" id="driveCtrlStatusBadge">○ 待機中</span>
+            <span class="badge info" id="driveCtrlTimerBadge">⏱ 未計時</span>
+          </div>
+        </div>
+
+        <div class="single-ctrl-grid">
+          <div class="field">
+            <label>操控目標機台（與底部啟動列同步）</label>
+            <select class="select" id="driveCtrlRigSelect">
+              <option value="__LOCAL__">🖥️ 主控本機</option>
+            </select>
+          </div>
+
+          <div class="field" id="driveCtrlNameField">
+            <label>遊戲顯示名稱</label>
+            <div class="rig-inline-row">
+              <input class="input" id="driveCtrlPlayerName" placeholder="車手顯示名稱" />
+              <button type="button" class="btn btn-sm btn-gold" id="btnDriveCtrlRename">💾 改名</button>
+            </div>
+          </div>
+
+          <div class="field" id="driveCtrlProfileField">
+            <label>駕駛輔助難度（不動方向盤 FFB）</label>
+            <div class="rig-inline-row">
+              <select class="select" id="driveCtrlProfile">
+                <option value="">-- 選擇難度預設 --</option>
+              </select>
+              <button type="button" class="btn btn-sm" id="btnDriveCtrlApplyProfile">套用</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="single-ctrl-bar" id="driveCtrlTimerRow">
+          <div class="single-ctrl-timers">
+            <span class="card-meta" style="font-weight:700;">⏱ 開台計時：</span>
+            <button type="button" class="btn btn-sm" data-dctrl-min="10">10分</button>
+            <button type="button" class="btn btn-sm" data-dctrl-min="15">15分</button>
+            <button type="button" class="btn btn-sm" data-dctrl-min="30">30分</button>
+            <button type="button" class="btn btn-sm" data-dctrl-min="60">60分</button>
+            <button type="button" class="btn btn-sm btn-info" id="btnDriveCtrlUnlimited">∞ 無限時間</button>
+            <button type="button" class="btn btn-sm btn-ok" id="btnDriveCtrlAdd15">+15分</button>
+            <button type="button" class="btn btn-sm" id="btnDriveCtrlPause" style="display:none;">暫停</button>
+            <button type="button" class="btn btn-sm btn-danger" id="btnDriveCtrlClearTimer" style="display:none;">清除計時</button>
+            <label class="rig-timer-opt" style="margin-left:4px;">
+              <input type="checkbox" id="driveCtrlAutoKill" />
+              <span>到時自動關遊戲</span>
+            </label>
+          </div>
+          <div class="single-ctrl-actions">
+            <button type="button" class="btn btn-sm btn-gold" id="btnDriveCtrlRelaunch" title="立即用下方選定的賽道與車輛啟動或重新啟動該機台">🔄 啟動 / 換車重開</button>
+            <button type="button" class="btn btn-sm btn-danger" id="btnDriveCtrlKill">⏹ 結束單機</button>
+          </div>
+        </div>
+      </section>
+
       <section class="section">
         <div class="section-header">
           <div>
@@ -106,63 +168,73 @@
         <div class="section-header">
           <div>
             <span class="step-tag">STEP 03</span>
-            <span class="section-title">賽道抓地力與天氣／時間（相容 CSP WeatherFX / Pure）</span>
+            <span class="section-title">天氣與賽道時間（CSP WeatherFX / Pure）</span>
           </div>
           <span class="badge info" id="driveWfxBadge">WeatherFX 偵測中...</span>
         </div>
         <div class="env-grid">
           <div class="field">
-            <label>賽道抓地力 (Track Grip)</label>
-            <select class="select" id="envTrackGrip"></select>
-          </div>
-          <div class="field">
-            <label>CSP WeatherFX / Pure 天氣類型</label>
+            <label>天氣類型</label>
             <select class="select" id="envWeatherFxType"></select>
           </div>
           <div class="field">
-            <label>原廠天氣備援 (content/weather)</label>
-            <select class="select" id="envStockWeather"></select>
-          </div>
-          <div class="field">
-            <label>賽道時間（CSP 支援 24 小時）</label>
-            <input class="input" type="time" id="envTime" value="13:00" />
-            <div class="quick-chips">
-              <button type="button" class="chip" data-time="06:30">清晨</button>
-              <button type="button" class="chip" data-time="10:00">上午</button>
-              <button type="button" class="chip" data-time="13:00">正午</button>
-              <button type="button" class="chip" data-time="17:45">黃昏</button>
-              <button type="button" class="chip" data-time="22:00">夜間</button>
-            </div>
-          </div>
-          <div class="field">
-            <label>時間流逝倍率 (Time Mult)</label>
-            <select class="select" id="envTimeMult">
-              <option value="1">1x（即時）</option>
-              <option value="2">2x</option>
-              <option value="5">5x</option>
-              <option value="10">10x</option>
-              <option value="30">30x</option>
-              <option value="60">60x</option>
-            </select>
-          </div>
-          <div class="field">
-            <label>環境氣溫 (°C) / 路面溫度 (°C)</label>
-            <div style="display:flex;gap:8px;">
-              <input class="input" type="number" id="envAmbientTemp" value="26" min="-5" max="45" style="width:50%;" />
-              <input class="input" type="number" id="envRoadTemp" value="32" min="-5" max="65" style="width:50%;" />
-            </div>
-          </div>
-          <div class="field">
-            <label>風速 Min / Max (km/h)</label>
-            <div style="display:flex;gap:8px;">
-              <input class="input" type="number" id="envWindMin" value="0" min="0" max="60" style="width:50%;" />
-              <input class="input" type="number" id="envWindMax" value="5" min="0" max="60" style="width:50%;" />
+            <label>賽道時間（24 小時）</label>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input class="input" type="time" id="envTime" value="13:00" style="max-width:140px;" />
+              <div class="quick-chips" style="margin-top:0;">
+                <button type="button" class="chip" data-time="06:30">清晨</button>
+                <button type="button" class="chip" data-time="10:00">上午</button>
+                <button type="button" class="chip" data-time="13:00">正午</button>
+                <button type="button" class="chip" data-time="17:45">黃昏</button>
+                <button type="button" class="chip" data-time="22:00">夜間</button>
+              </div>
             </div>
           </div>
         </div>
-        <div class="toggle-grid" style="margin-top:12px;">
-          <label class="toggle-item"><span>載入完成自動跳過 Drive 選單直接開跑 (CSP Auto-Drive)</span><input type="checkbox" id="envAutoDrive" checked /></label>
-        </div>
+
+        <details class="adv-drawer" style="margin-top:12px;">
+          <summary>⚙ 進階環境設定（賽道抓地力 / 氣溫 / 風速 / 時間流速 / Auto-Drive）</summary>
+          <div class="adv-drawer-body">
+            <div class="env-grid">
+              <div class="field">
+                <label>賽道抓地力 (Track Grip)</label>
+                <select class="select" id="envTrackGrip"></select>
+              </div>
+              <div class="field">
+                <label>時間流逝倍率 (Time Mult)</label>
+                <select class="select" id="envTimeMult">
+                  <option value="1">1x（即時）</option>
+                  <option value="2">2x</option>
+                  <option value="5">5x</option>
+                  <option value="10">10x</option>
+                  <option value="30">30x</option>
+                  <option value="60">60x</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>環境氣溫 (°C) / 路面溫度 (°C)</label>
+                <div style="display:flex;gap:8px;">
+                  <input class="input" type="number" id="envAmbientTemp" value="26" min="-5" max="45" style="width:50%;" />
+                  <input class="input" type="number" id="envRoadTemp" value="32" min="-5" max="65" style="width:50%;" />
+                </div>
+              </div>
+              <div class="field">
+                <label>風速 Min / Max (km/h)</label>
+                <div style="display:flex;gap:8px;">
+                  <input class="input" type="number" id="envWindMin" value="0" min="0" max="60" style="width:50%;" />
+                  <input class="input" type="number" id="envWindMax" value="5" min="0" max="60" style="width:50%;" />
+                </div>
+              </div>
+              <div class="field">
+                <label>原廠天氣備援 (content/weather)</label>
+                <select class="select" id="envStockWeather"></select>
+              </div>
+            </div>
+            <div class="toggle-grid" style="margin-top:10px;">
+              <label class="toggle-item"><span>載入完成自動跳過 Drive 選單直接開跑 (CSP Auto-Drive)</span><input type="checkbox" id="envAutoDrive" checked /></label>
+            </div>
+          </div>
+        </details>
         <div class="validation-box" id="driveTargetNotice"></div>
       </section>
     </div>
@@ -192,82 +264,81 @@
         </div>
       </section>
 
-      <section class="section admin-only">
-        <div class="section-header">
-          <div>
-            <span class="step-tag">DISPATCH</span>
-            <span class="section-title">多機派發與一鍵進房</span>
+      <details class="adv-drawer admin-only" style="margin-top:14px;">
+        <summary>⚙ 進階：手動連外部伺服器多機派發 & 新增模擬器部署說明</summary>
+        <div class="adv-drawer-body">
+          <div class="section-header">
+            <div>
+              <span class="step-tag">DISPATCH</span>
+              <span class="section-title">多機派發與一鍵進房（外部伺服器 / 多機同步單人）</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-sm" id="btnUseDriveTrack">沿用單機所選賽道</button>
+            </div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-sm" id="btnUseDriveTrack">沿用單機所選賽道</button>
-          </div>
-        </div>
 
-        <div class="env-grid">
-          <div class="field">
-            <label>派發模式</label>
-            <select class="select" id="rigLaunchMode">
-              <option value="multiplayer">多人連線進房 (寫入 [REMOTE] ACTIVE=1)</option>
-              <option value="single">多機同步單人練習 (各自單機開跑)</option>
-            </select>
+          <div class="env-grid">
+            <div class="field">
+              <label>派發模式</label>
+              <select class="select" id="rigLaunchMode">
+                <option value="multiplayer">多人連線進房 (寫入 [REMOTE] ACTIVE=1)</option>
+                <option value="single">多機同步單人練習 (各自單機開跑)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>搜尋並選擇共用賽道</label>
+              <input class="input" id="rigTrackSearch" placeholder="篩選賽道（例如 Spa、Monza）..." />
+            </div>
+            <div class="field">
+              <label>指定賽道／佈局</label>
+              <select class="select" id="rigTrackSelect"></select>
+            </div>
           </div>
-          <div class="field">
-            <label>搜尋並選擇共用賽道</label>
-            <input class="input" id="rigTrackSearch" placeholder="篩選賽道（例如 Spa、Monza）..." />
-          </div>
-          <div class="field">
-            <label>指定賽道／佈局</label>
-            <select class="select" id="rigTrackSelect"></select>
-          </div>
-        </div>
 
-        <div class="env-grid" id="rigMpFields" style="margin-top:12px;">
-          <div class="field">
-            <label>多人伺服器 IP (SERVER_IP)</label>
-            <input class="input" id="rigServerIp" placeholder="例如 192.168.1.100" />
+          <div class="env-grid" id="rigMpFields" style="margin-top:12px;">
+            <div class="field">
+              <label>多人伺服器 IP (SERVER_IP)</label>
+              <input class="input" id="rigServerIp" placeholder="例如 192.168.1.100" />
+            </div>
+            <div class="field">
+              <label>伺服器 UDP/TCP Port</label>
+              <input class="input" type="number" id="rigServerPort" value="9600" />
+            </div>
+            <div class="field">
+              <label>伺服器 HTTP Port</label>
+              <input class="input" type="number" id="rigServerHttpPort" value="8081" />
+            </div>
+            <div class="field">
+              <label>房間密碼 (選填)</label>
+              <input class="input" id="rigServerPassword" placeholder="無密碼可留空" />
+            </div>
+            <div class="field">
+              <label>伺服器名稱</label>
+              <input class="input" id="rigServerName" value="AC RACE HUB Server" />
+            </div>
           </div>
-          <div class="field">
-            <label>伺服器 UDP/TCP Port</label>
-            <input class="input" type="number" id="rigServerPort" value="9600" />
-          </div>
-          <div class="field">
-            <label>伺服器 HTTP Port</label>
-            <input class="input" type="number" id="rigServerHttpPort" value="8081" />
-          </div>
-          <div class="field">
-            <label>房間密碼 (選填)</label>
-            <input class="input" id="rigServerPassword" placeholder="無密碼可留空" />
-          </div>
-          <div class="field">
-            <label>伺服器名稱</label>
-            <input class="input" id="rigServerName" value="AC RACE HUB Server" />
-          </div>
-        </div>
 
-        <div class="toggle-grid" style="margin-top:12px;">
-          <label class="toggle-item"><span>載入完成自動跳過 Drive 選單直接開跑 (Auto-Drive)</span><input type="checkbox" id="rigAutoDrive" checked /></label>
-        </div>
+          <div class="toggle-grid" style="margin-top:12px;">
+            <label class="toggle-item"><span>載入完成自動跳過 Drive 選單直接開跑 (Auto-Drive)</span><input type="checkbox" id="rigAutoDrive" checked /></label>
+          </div>
 
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center;">
-          <button class="btn" id="btnValidateRigs">防呆校驗各機台模組</button>
-          <button class="btn btn-gold" id="btnDispatchRigs">一鍵同時啟動 / 進房</button>
-          <button class="btn btn-danger" id="btnKillSelectedRigs">強制關閉已勾選機台</button>
-        </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;align-items:center;">
+            <button class="btn" id="btnValidateRigs">防呆校驗各機台模組</button>
+            <button class="btn btn-gold" id="btnDispatchRigs">一鍵同時啟動 / 進房</button>
+            <button class="btn btn-danger" id="btnKillSelectedRigs">強制關閉已勾選機台</button>
+          </div>
 
-        <div class="validation-box" id="rigValidationBox"></div>
-      </section>
+          <div class="validation-box" id="rigValidationBox"></div>
 
-      <section class="section admin-only">
-        <div class="section-header">
-          <span class="section-title">新增其他模擬器電腦 (Rig Agent 部署方式)</span>
+          <hr class="settings-divider" />
+          <div class="rig-meta" style="line-height:1.8;">
+            <strong>新增其他模擬器電腦 (Rig Agent 部署方式)：</strong><br />
+            1. 在新電腦安裝 Node.js LTS、Git 與官網版 Tailscale，下載專案後雙擊 <code>setup-agent.bat</code>。<br />
+            2. 本主控台連線位址：<span class="code-pill" id="masterWsUrlHint">ws://localhost:3000/ws/agent</span><br />
+            3. 雙擊 <code>start-agent.bat</code> 即自動上線！
+          </div>
         </div>
-        <div class="rig-meta" style="line-height:1.8;">
-          1. 在另一台模擬器 Windows 電腦安裝 Node.js LTS，並複製本專案資料夾過去。<br />
-          2. 複製 <code>agent-config.example.json</code> 為 <code>agent-config.json</code>，將 <code>masterUrl</code> 設為下方位址（可改 <code>rigId</code> 與 <code>name</code> 如 <code>SIM-02</code>）：<br />
-          <div style="margin:8px 0;"><span class="code-pill" id="masterWsUrlHint">ws://localhost:3000/ws/agent</span></div>
-          3. 雙擊該電腦上的 <code>start-agent.bat</code>，它會自動偵測 AC 路徑與 Steam GUID，並即時出現在上方機台清單！
-        </div>
-      </section>
+      </details>
     </div>
 
     <!-- ==================== TAB 3: RACE CONTROL (ASSETTOSERVER) ==================== -->
@@ -313,10 +384,6 @@
             </div>
           </div>
           <div class="field">
-            <label>正賽起跑等待 (秒，最低 5 秒)</label>
-            <input class="input" type="number" id="rcRaceWaitTime" value="15" min="5" max="180" title="正常進入正賽時的起跑等待秒數；若按「一鍵正賽紅燈起跑」會立即以 6 秒倒數亮燈" />
-          </div>
-          <div class="field">
             <label>初始時間 / 初始天氣</label>
             <div style="display:flex;gap:8px;">
               <input class="input" type="time" id="rcStartTime" value="14:00" style="width:45%;" />
@@ -331,26 +398,6 @@
                 <option value="8">大雨 (Heavy Rain)</option>
                 <option value="1">雷雨 (Thunderstorm)</option>
               </select>
-            </div>
-          </div>
-          <div class="field">
-            <label>賽道抓地力 / 額外自由空位</label>
-            <div style="display:flex;gap:8px;">
-              <select class="select" id="rcTrackGrip" style="width:65%;">
-                <option value="optimum">Optimum 100%</option>
-                <option value="fast">Fast 98%</option>
-                <option value="slow">Slow 96%</option>
-                <option value="green">Green 95%</option>
-              </select>
-              <input class="input" type="number" id="rcExtraSlots" value="4" min="0" max="32" style="width:35%;" title="額外空位數" />
-            </div>
-          </div>
-          <div class="field">
-            <label>Port (UDP/HTTP) / 密碼</label>
-            <div style="display:flex;gap:6px;">
-              <input class="input" type="number" id="rcUdpPort" value="9600" style="width:34%;" />
-              <input class="input" type="number" id="rcHttpPort" value="8081" style="width:33%;" />
-              <input class="input" id="rcPassword" placeholder="密碼" style="width:33%;" />
             </div>
           </div>
           <div class="field">
@@ -392,125 +439,141 @@
           </div>
         </div>
 
-        <div class="car-pool-box" style="margin-top:14px;">
-          <div class="section-header" style="margin-bottom:8px;">
-            <div>
-              <span class="step-tag">RULES</span>
-              <span class="section-title" style="font-size:15px;">進階賽事規則（傷害 / 油耗輪胎 / 偷跑懲罰 / 反轉起跑 / 輔助限制）</span>
-            </div>
-          </div>
-          <div class="env-grid">
-            <div class="field">
-              <label>車輛傷害倍率 (Damage)</label>
-              <select class="select" id="rcDamageRate">
-                <option value="0" selected>0%（無損・新手友善）</option>
-                <option value="25">25%（輕微傷害）</option>
-                <option value="50">50%（中度傷害）</option>
-                <option value="100">100%（真實全傷害）</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>輪胎磨耗 / 油耗倍率</label>
-              <div style="display:flex;gap:8px;">
-                <select class="select" id="rcTyreWearRate" style="width:50%;" title="輪胎磨耗">
-                  <option value="0">輪胎 0%</option>
-                  <option value="100" selected>輪胎 100%</option>
-                  <option value="200">輪胎 200%</option>
-                </select>
-                <select class="select" id="rcFuelRate" style="width:50%;" title="油耗倍率">
-                  <option value="0">油耗 0%</option>
-                  <option value="100" selected>油耗 100%</option>
-                  <option value="200">油耗 200%</option>
+        <details class="adv-drawer" style="margin-top:12px;">
+          <summary>⚙ 進階賽事規則與伺服器參數（傷害 / 胎耗油耗 / 偷跑 / 反轉起跑 / Port 密碼）</summary>
+          <div class="adv-drawer-body">
+            <div class="env-grid">
+              <div class="field">
+                <label>車輛傷害倍率 (Damage)</label>
+                <select class="select" id="rcDamageRate">
+                  <option value="0" selected>0%（無損・新手友善）</option>
+                  <option value="25">25%（輕微傷害）</option>
+                  <option value="50">50%（中度傷害）</option>
+                  <option value="100">100%（真實全傷害）</option>
                 </select>
               </div>
-            </div>
-            <div class="field">
-              <label>起跑偷跑懲罰 (Start Rule)</label>
-              <select class="select" id="rcStartRule">
-                <option value="0">不懲罰（允許偷跑）</option>
-                <option value="1" selected>鎖車 / 傳回 Pit 起跑</option>
-                <option value="2">罰停通過維修區 (Drive-Through)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>第二場反轉起跑順位 (Reversed Grid)</label>
-              <select class="select" id="rcReversedGrid">
-                <option value="0" selected>關閉（依排位/成績起跑）</option>
-                <option value="-1">全體反轉（冠軍排最後發車）</option>
-                <option value="4">前 4 名反轉起跑</option>
-                <option value="8">前 8 名反轉起跑</option>
-              </select>
-            </div>
-            <div class="field">
-              <label>房間允許 ABS / TC 輔助</label>
-              <div style="display:flex;gap:8px;">
-                <select class="select" id="rcAbsAllowed" style="width:50%;">
-                  <option value="0">ABS 禁止</option>
-                  <option value="1" selected>ABS 原廠</option>
-                  <option value="2">ABS 全允許</option>
-                </select>
-                <select class="select" id="rcTcAllowed" style="width:50%;">
-                  <option value="0">TC 禁止</option>
-                  <option value="1" selected>TC 原廠</option>
-                  <option value="2">TC 全允許</option>
+              <div class="field">
+                <label>輪胎磨耗 / 油耗倍率</label>
+                <div style="display:flex;gap:8px;">
+                  <select class="select" id="rcTyreWearRate" style="width:50%;" title="輪胎磨耗">
+                    <option value="0">輪胎 0%</option>
+                    <option value="100" selected>輪胎 100%</option>
+                    <option value="200">輪胎 200%</option>
+                  </select>
+                  <select class="select" id="rcFuelRate" style="width:50%;" title="油耗倍率">
+                    <option value="0">油耗 0%</option>
+                    <option value="100" selected>油耗 100%</option>
+                    <option value="200">油耗 200%</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label>起跑偷跑懲罰 (Start Rule)</label>
+                <select class="select" id="rcStartRule">
+                  <option value="0">不懲罰（允許偷跑）</option>
+                  <option value="1" selected>鎖車 / 傳回 Pit 起跑</option>
+                  <option value="2">罰停通過維修區 (Drive-Through)</option>
                 </select>
               </div>
+              <div class="field">
+                <label>第二場反轉起跑順位 (Reversed Grid)</label>
+                <select class="select" id="rcReversedGrid">
+                  <option value="0" selected>關閉（依排位/成績起跑）</option>
+                  <option value="-1">全體反轉（冠軍排最後發車）</option>
+                  <option value="4">前 4 名反轉起跑</option>
+                  <option value="8">前 8 名反轉起跑</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>房間允許 ABS / TC 輔助</label>
+                <div style="display:flex;gap:8px;">
+                  <select class="select" id="rcAbsAllowed" style="width:50%;">
+                    <option value="0">ABS 禁止</option>
+                    <option value="1" selected>ABS 原廠</option>
+                    <option value="2">ABS 全允許</option>
+                  </select>
+                  <select class="select" id="rcTcAllowed" style="width:50%;">
+                    <option value="0">TC 禁止</option>
+                    <option value="1" selected>TC 原廠</option>
+                    <option value="2">TC 全允許</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label>房間允許穩定輔助 (Stability)</label>
+                <select class="select" id="rcStabilityAllowed">
+                  <option value="1" selected>允許（新手／小朋友推薦）</option>
+                  <option value="0">禁止（聯賽競技）</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>正賽預設起跑等待 (秒)</label>
+                <input class="input" type="number" id="rcRaceWaitTime" value="15" min="5" max="180" />
+              </div>
+              <div class="field">
+                <label>賽道抓地力 / 額外自由空位</label>
+                <div style="display:flex;gap:8px;">
+                  <select class="select" id="rcTrackGrip" style="width:65%;">
+                    <option value="optimum">Optimum 100%</option>
+                    <option value="fast">Fast 98%</option>
+                    <option value="slow">Slow 96%</option>
+                    <option value="green">Green 95%</option>
+                  </select>
+                  <input class="input" type="number" id="rcExtraSlots" value="4" min="0" max="32" style="width:35%;" title="額外空位數" />
+                </div>
+              </div>
+              <div class="field">
+                <label>Port (UDP/HTTP) / 密碼</label>
+                <div style="display:flex;gap:6px;">
+                  <input class="input" type="number" id="rcUdpPort" value="9600" style="width:34%;" />
+                  <input class="input" type="number" id="rcHttpPort" value="8081" style="width:33%;" />
+                  <input class="input" id="rcPassword" placeholder="密碼" style="width:33%;" />
+                </div>
+              </div>
             </div>
-            <div class="field">
-              <label>房間允許穩定輔助 (Stability)</label>
-              <select class="select" id="rcStabilityAllowed">
-                <option value="1" selected>允許（新手／小朋友推薦）</option>
-                <option value="0">禁止（聯賽競技）</option>
-              </select>
+            <div class="toggle-grid" style="margin-top:12px;">
+              <label class="toggle-item"><span>載入自動跳過 Drive 選單直接開跑</span><input type="checkbox" id="rcAutoDrive" checked /></label>
+              <label class="toggle-item"><span>啟用 CSP WeatherFX 動態天氣</span><input type="checkbox" id="rcEnableWfx" checked /></label>
+              <label class="toggle-item"><span>允許逆向 (CSP Extra)</span><input type="checkbox" id="rcAllowWrongWay" checked /></label>
+              <label class="toggle-item"><span>強制全車開頭燈</span><input type="checkbox" id="rcForceHeadlights" /></label>
             </div>
           </div>
-          <div class="card-meta" style="margin-top:8px;">
-            💡 若要幫高手加 <strong>配重 (Ballast kg)</strong> 或 <strong>進氣限馬力 (Restrictor %)</strong>，直接在下方「機台卡片」填寫即可自動寫入房間配額！
-          </div>
-        </div>
+        </details>
 
-        <div class="toggle-grid" style="margin-top:12px;">
-          <label class="toggle-item"><span>載入自動跳過 Drive 選單直接開跑</span><input type="checkbox" id="rcAutoDrive" checked /></label>
-          <label class="toggle-item"><span>啟用 CSP WeatherFX 動態天氣</span><input type="checkbox" id="rcEnableWfx" checked /></label>
-          <label class="toggle-item"><span>允許逆向 (CSP Extra)</span><input type="checkbox" id="rcAllowWrongWay" checked /></label>
-          <label class="toggle-item"><span>強制全車開頭燈</span><input type="checkbox" id="rcForceHeadlights" /></label>
-        </div>
-
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
           <button class="btn btn-ok" id="btnRaceStartOnly">僅啟動賽事伺服器</button>
           <button class="btn btn-gold" id="btnRaceStartAndJoin">一鍵開房 ＋ 勾選機台自動進房</button>
           <button class="btn btn-danger" id="btnRaceStop">停止伺服器</button>
           <button class="btn btn-danger" id="btnRaceStopAndKill">停止伺服器 ＋ 關閉全體機台</button>
         </div>
-        <div class="card-meta" style="margin-top:8px;">
-          提示：<strong>離線機台絕不阻擋開房</strong>！加入房間時，下方各機台車輛選單將<strong>只顯示此伺服器清單內的車輛</strong>，避免選錯車進不去。
-        </div>
 
-        <div class="share-panel" id="rcSharePanel">
-          <div class="section-header" style="margin-bottom:2px;">
-            <div>
-              <span class="step-tag">INVITE LINK</span>
-              <span class="section-title" style="font-size:15px;">伺服器分享連結（給朋友 / Content Manager 一鍵進房）</span>
+        <details class="adv-drawer" style="margin-top:12px;">
+          <summary>🔗 外部玩家邀請連結（Content Manager / Line 分享）</summary>
+          <div class="adv-drawer-body">
+            <div class="share-panel" id="rcSharePanel" style="margin-top:0;">
+              <div class="section-header" style="margin-bottom:2px;">
+                <span class="section-title" style="font-size:14px;">伺服器分享連結</span>
+                <span class="badge" id="rcShareStatusBadge">開房後可立即連線</span>
+              </div>
+              <div class="env-grid">
+                <div class="field">
+                  <label>分享連結對外 IP / 網域</label>
+                  <input class="input" id="rcShareHost" placeholder="例如 192.168.1.100 或 Tailscale IP" />
+                </div>
+                <div class="field field-span-2">
+                  <label>Content Manager 邀請網址</label>
+                  <input class="input mono" id="rcShareUrl" readonly />
+                </div>
+              </div>
+              <div class="share-url-row">
+                <button type="button" class="btn btn-sm btn-gold" id="btnCopyShareUrl">複製 CM 分享連結</button>
+                <button type="button" class="btn btn-sm" id="btnCopyDirectUrl">複製 acmanager:// 直連</button>
+                <button type="button" class="btn btn-sm" id="btnCopyInviteText">複製完整邀請訊息</button>
+                <a class="btn btn-sm btn-ok" id="btnOpenCmLink" href="#" style="text-decoration:none;">用本機 CM 開啟</a>
+              </div>
             </div>
-            <span class="badge" id="rcShareStatusBadge">開房後可立即連線</span>
           </div>
-          <div class="env-grid">
-            <div class="field">
-              <label>分享連結對外 IP / 網域（預設同上方選擇，可改公網 IP）</label>
-              <input class="input" id="rcShareHost" placeholder="例如 192.168.1.100 或 Tailscale IP" />
-            </div>
-            <div class="field field-span-2">
-              <label>Content Manager 邀請網址（可直接貼到 Line / Discord）</label>
-              <input class="input mono" id="rcShareUrl" readonly />
-            </div>
-          </div>
-          <div class="share-url-row">
-            <button type="button" class="btn btn-sm btn-gold" id="btnCopyShareUrl">複製 CM 分享連結</button>
-            <button type="button" class="btn btn-sm" id="btnCopyDirectUrl">複製 acmanager:// 直連</button>
-            <button type="button" class="btn btn-sm" id="btnCopyInviteText">複製完整邀請訊息 (含房名/車款/密碼)</button>
-            <a class="btn btn-sm btn-ok" id="btnOpenCmLink" href="#" style="text-decoration:none;">用本機 CM 直接開啟</a>
-          </div>
-        </div>
+        </details>
       </section>
 
       <section class="section admin-only">
@@ -591,14 +654,6 @@
               <button class="btn btn-sm" id="btnRcBroadcast">發送廣播</button>
             </div>
           </div>
-
-          <div class="field">
-            <label>進階 RCON / 管理員指令</label>
-            <div style="display:flex;gap:8px;">
-              <input class="input" id="rcRawCmd" placeholder="例如：pit 0 或 ballast 0 20" style="flex:1;" />
-              <button class="btn btn-sm" id="btnRcRawSend">執行</button>
-            </div>
-          </div>
         </div>
       </section>
 
@@ -635,12 +690,19 @@
         </div>
       </section>
 
-      <section class="section admin-only">
-        <div class="section-header">
-          <span class="section-title">賽事事件與伺服器主控台日誌</span>
+      <details class="adv-drawer admin-only" style="margin-top:12px;">
+        <summary>🖥 進階 RCON 指令與伺服器主控台日誌</summary>
+        <div class="adv-drawer-body">
+          <div class="field" style="margin-bottom:12px;">
+            <label>進階 RCON / 管理員指令</label>
+            <div style="display:flex;gap:8px;">
+              <input class="input" id="rcRawCmd" placeholder="例如：pit 0 或 ballast 0 20" style="flex:1;" />
+              <button class="btn btn-sm" id="btnRcRawSend">執行</button>
+            </div>
+          </div>
+          <div class="log-box" id="rcLogBox">等待啟動 AssettoServer...</div>
         </div>
-        <div class="log-box" id="rcLogBox">等待啟動 AssettoServer...</div>
-      </section>
+      </details>
     </div>
 
     <!-- ==================== TAB 3B: HISTORICAL LAP RECORDS & RACE RESULTS ==================== -->
@@ -1000,20 +1062,33 @@
       <section class="section admin-only">
         <div class="section-header">
           <div>
-            <span class="step-tag">INSTALLER</span>
-            <span class="section-title">拖拉安裝模組（支援 .zip / .rar / .7z）</span>
+            <span class="step-tag">UNIFY MODS</span>
+            <span class="section-title">全館模組統一同步中心（補齊缺件 · 強制覆蓋更新 · 連動停用刪除）</span>
           </div>
           <span class="badge info" id="modExtractorBadge">偵測解壓引擎中...</span>
         </div>
-        <div class="toggle-grid" style="margin-bottom:12px;">
+
+        <div class="mod-unify-banner" id="modUnifyBanner">
+          <div>
+            <div style="font-weight:700;font-size:15px;" id="modUnifyTitle">檢查全館分機模組狀態中...</div>
+            <div class="card-meta" id="modUnifySub">在線遠端分機：<span id="modRemoteRigCount">0 台分機在線</span></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-gold" id="btnModUnifyMissing">⚡ 一鍵全館補齊缺件</button>
+            <button type="button" class="btn" id="btnModUnifyOverwrite" title="將主控台所有第三方非原廠 Mod 強制乾淨覆蓋同步給全部在線分機，確保版本與校驗 100% 一致">🔄 強制覆蓋更新全館 Mod</button>
+          </div>
+        </div>
+
+        <div class="toggle-grid" style="margin:12px 0;">
           <label class="toggle-item">
-            <span>上傳安裝後，自動同步安裝到所有在線模擬器分機 (<span id="modRemoteRigCount">0 台分機在線</span>)</span>
+            <span>全館統一連動（主控上傳、停用、啟用、刪除模組時，同步套用到所有在線分機）</span>
             <input type="checkbox" id="modSyncAfterUpload" checked />
           </label>
         </div>
+
         <div class="dropzone" id="modDropzone">
-          <div class="dropzone-title">將 .zip / .rar / .7z 模組檔拖拉到此處，或點擊選擇檔案</div>
-          <div class="card-meta">自動辨識 content/cars、content/tracks、extension、apps 或單車／單賽道壓縮包並安裝，完成後立即重掃並可同步到分機。</div>
+          <div class="dropzone-title">拖拉 .zip / .rar / .7z 安裝或更新模組（同名模組自動乾淨覆蓋舊檔）</div>
+          <div class="card-meta">自動辨識車輛、賽道、extension、apps；勾選上方全館連動後，安裝完成會自動同步更新到所有在線模擬器分機。</div>
           <input type="file" id="modFileInput" accept=".zip,.rar,.7z" multiple style="display:none;" />
           <div class="progress-wrap" id="modProgressWrap"><div class="progress-bar" id="modProgressBar"></div></div>
           <div class="card-meta" id="modUploadStatus" style="margin-top:10px;"></div>
@@ -1091,10 +1166,12 @@
       </div>
       <div class="floating-rc-row">
         <select class="select" id="floatingRigSelect">
-          <option value="">選擇遊戲中機台...</option>
+          <option value="">選擇遊戲中 / 計時中機台...</option>
         </select>
-        <button class="btn btn-sm btn-danger" id="btnFloatingKillRig">強制關閉單機</button>
-        <button class="btn btn-sm btn-danger" id="btnFloatingStopAll">全體退房 (停服+關機)</button>
+        <button class="btn btn-sm btn-gold" id="btnFloatingRelaunchSingle" title="重新啟動此機台單機遊戲">🔄 重開單機</button>
+        <button class="btn btn-sm btn-ok" id="btnFloatingAdd15m" title="為此機台加時 15 分鐘">+15分</button>
+        <button class="btn btn-sm btn-danger" id="btnFloatingKillRig">⏹ 關單機</button>
+        <button class="btn btn-sm btn-danger" id="btnFloatingStopAll">全體停機</button>
       </div>
     </div>
   </aside>
@@ -1201,6 +1278,6 @@
   </div>
 
   <div class="toast" id="toast"></div>
-  <script src="/app.js?v=20261208c"></script>
+  <script src="/app.js?v=20261208d"></script>
 </body>
 </html>

@@ -575,12 +575,64 @@ async function loadMods() {
     const cntEl = $('modRemoteRigCount');
     if (cntEl) {
       cntEl.textContent = remoteList.length
-        ? `${remoteList.length} 台分機在線：${remoteList.map((r) => r.name).join('、')}`
+        ? `${remoteList.length} 台分機在線（${remoteList.map((r) => r.name).join('、')}）`
         : '目前 0 台遠端分機在線';
+    }
+    const sum = data.summary || {};
+    const titleEl = $('modUnifyTitle');
+    if (titleEl) {
+      if (!remoteList.length) {
+        titleEl.textContent = '目前僅主控本機在線（分機連線後即可一鍵全館模組統一）';
+      } else if (sum.missingItemsCount > 0) {
+        titleEl.textContent = `⚠ 發現 ${sum.missingItemsCount} 項已啟用模組在部分分機缺件，建議點右側「一鍵全館補齊缺件」`;
+      } else {
+        titleEl.textContent = `✓ 全館 ${remoteList.length} 台在線分機與主控台模組已 100% 統一！`;
+      }
     }
     renderModsList();
   } catch (err) {
     showToast(`讀取模組清單失敗：${err.message}`);
+  }
+}
+
+async function unifyAllMods(mode = 'missing') {
+  const isOverwrite = mode === 'overwrite_mods';
+  if (isOverwrite) {
+    if (!window.confirm('確定要將主控台所有「第三方非原廠 Mod」強制重新打包並乾淨覆蓋同步給全部在線分機嗎？（檔案較多時可能需要數分鐘）')) return;
+  }
+  const btn = isOverwrite ? $('btnModUnifyOverwrite') : $('btnModUnifyMissing');
+  const origText = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = isOverwrite ? '正在強制覆蓋更新全館 Mod...' : '正在打包補齊全館缺件...';
+  }
+  showModSyncStatus('ok', isOverwrite ? '⏳ 正在將主控第三方 Mod 乾淨覆蓋同步至所有在線分機，請稍候...' : '⏳ 正在掃描並補齊所有在線分機缺少的賽道與車輛...');
+  try {
+    const res = await api('/api/mods/unify', {
+      method: 'POST',
+      body: JSON.stringify({ mode })
+    });
+    const items = res.syncedItems || [];
+    if (!items.length) {
+      showModSyncStatus('ok', `✓ ${escapeHtml(res.message || '所有在線分機皆已統一，無需同步')}`);
+      showToast(res.message || '全館模組已統一！');
+    } else {
+      const okItems = items.filter((x) => x.ok).length;
+      const detail = items
+        .map((x) => `${x.ok ? '✓' : '✕'} [${x.type === 'car' ? '車輛' : '賽道'}] ${escapeHtml(x.name || x.id)}${x.error ? '：' + escapeHtml(x.error) : ''}`)
+        .join('<br />');
+      showModSyncStatus(res.ok ? 'ok' : 'err', `<strong>全館統一同步完成（${okItems} / ${items.length} 項成功）：</strong><div style="margin-top:6px;">${detail}</div>`);
+      showToast(`全館模組同步完成：${okItems} / ${items.length} 項成功！`);
+    }
+    await Promise.all([loadMods(), loadRigs()]);
+  } catch (err) {
+    showModSyncStatus('err', `✕ 全館同步失敗：${escapeHtml(err.message)}`);
+    showToast(`全館同步失敗：${err.message}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
   }
 }
 
@@ -659,10 +711,10 @@ function renderModsList() {
     if (item.enabled && remoteRigs.length) {
       if (missing.length) {
         syncTag = `<span class="tag" style="color:#fbbf24;border-color:rgba(251,191,36,0.5);">分機缺件：${escapeHtml(missing.map((m) => m.name).join('、'))}</span>`;
-        syncBtn = `<button class="btn btn-sm btn-gold" data-mod-sync="${escapeHtml(item.id)}" data-mod-type="${item.type}" data-mod-force="false">同步到分機</button>`;
+        syncBtn = `<button class="btn btn-sm btn-gold" data-mod-sync="${escapeHtml(item.id)}" data-mod-type="${item.type}" data-mod-force="false">補齊分機</button>`;
       } else {
-        syncTag = '<span class="tag" style="color:var(--green);border-color:rgba(34,197,94,0.45);">✓ 分機已齊</span>';
-        syncBtn = `<button class="btn btn-sm" data-mod-sync="${escapeHtml(item.id)}" data-mod-type="${item.type}" data-mod-force="true" title="強制重新覆蓋同步給全部在線分機">重傳分機</button>`;
+        syncTag = '<span class="tag" style="color:var(--green);border-color:rgba(34,197,94,0.45);">✓ 分機已統一</span>';
+        syncBtn = `<button class="btn btn-sm" data-mod-sync="${escapeHtml(item.id)}" data-mod-type="${item.type}" data-mod-force="true" title="將主控最新版乾淨覆蓋更新給全部在線分機">覆蓋更新分機</button>`;
       }
     }
     return `
@@ -697,17 +749,22 @@ function renderModsList() {
 
   listEl.querySelectorAll('[data-mod-toggle]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      const syncRigs = Boolean($('modSyncAfterUpload') && $('modSyncAfterUpload').checked);
       try {
-        await api('/api/mods/toggle', {
+        const res = await api('/api/mods/toggle', {
           method: 'POST',
           body: JSON.stringify({
             type: btn.dataset.modType,
             id: btn.dataset.modToggle,
-            enable: btn.dataset.modEnable === 'true'
+            enable: btn.dataset.modEnable === 'true',
+            syncRigs
           })
         });
-        showToast(btn.dataset.modEnable === 'true' ? `已啟用 ${btn.dataset.modToggle}` : `已停用 ${btn.dataset.modToggle}`);
-        await Promise.all([loadMods(), refreshStatus(), loadTracks(), loadCars()]);
+        const syncNote = Array.isArray(res.syncResults) && res.syncResults.length
+          ? `（已同步套用至 ${res.syncResults.filter((x) => x.ok).length} 台分機）`
+          : '';
+        showToast(`${btn.dataset.modEnable === 'true' ? '已啟用' : '已停用'} ${btn.dataset.modToggle}${syncNote}`);
+        await Promise.all([loadMods(), refreshStatus(), loadTracks(), loadCars(), loadRigs()]);
       } catch (err) {
         showToast(err.message);
       }
@@ -717,18 +774,26 @@ function renderModsList() {
   listEl.querySelectorAll('[data-mod-del]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.modDel;
-      if (!window.confirm(`確定要永久刪除模組資料夾「${id}」嗎？此操作無法復原！`)) return;
+      const syncRigs = Boolean($('modSyncAfterUpload') && $('modSyncAfterUpload').checked);
+      const confirmMsg = syncRigs
+        ? `確定要永久刪除模組「${id}」（並同步從所有在線分機一併刪除）嗎？此操作無法復原！`
+        : `確定要永久刪除主控本機的模組「${id}」嗎？此操作無法復原！`;
+      if (!window.confirm(confirmMsg)) return;
       try {
-        await api('/api/mods/delete', {
+        const res = await api('/api/mods/delete', {
           method: 'POST',
           body: JSON.stringify({
             type: btn.dataset.modType,
             id,
-            disabled: btn.dataset.modDisabled === 'true'
+            disabled: btn.dataset.modDisabled === 'true',
+            syncRigs
           })
         });
-        showToast(`已刪除模組 ${id}`);
-        await Promise.all([loadMods(), refreshStatus(), loadTracks(), loadCars()]);
+        const syncNote = Array.isArray(res.syncResults) && res.syncResults.length
+          ? `（已同步從 ${res.syncResults.filter((x) => x.ok).length} 台分機移除）`
+          : '';
+        showToast(`已刪除模組 ${id}${syncNote}`);
+        await Promise.all([loadMods(), refreshStatus(), loadTracks(), loadCars(), loadRigs()]);
       } catch (err) {
         showToast(err.message);
       }
@@ -747,9 +812,10 @@ function uploadModFile(file) {
     status.textContent = `正在上傳 ${file.name} (${formatBytes(file.size)})...`;
 
     const xhr = new XMLHttpRequest();
-    const qs = `filename=${encodeURIComponent(file.name)}${syncToRigs ? '&syncRigs=all' : ''}`;
+    const qs = `filename=${encodeURIComponent(file.name)}&cleanReplace=1${syncToRigs ? '&syncRigs=all' : ''}`;
     xhr.open('POST', `/api/mods/upload?${qs}`, true);
     xhr.setRequestHeader('X-Filename', encodeURIComponent(file.name));
+    xhr.setRequestHeader('X-Clean-Replace', '1');
     if (syncToRigs) xhr.setRequestHeader('X-Sync-Rigs', 'all');
 
     xhr.upload.onprogress = (ev) => {
@@ -1003,7 +1069,7 @@ function applyRigsList(rigs) {
   const typingInRigCard = Boolean(
     activeEl &&
     activeEl.matches &&
-    activeEl.matches('[data-rig-player], [data-rc-rig-player], [data-rc-rig-ballast], [data-rc-rig-restrictor]')
+    activeEl.matches('#driveCtrlPlayerName, [data-rig-player], [data-rc-rig-player], [data-rc-rig-ballast], [data-rc-rig-restrictor]')
   );
   if (typingInRigCard) {
     refreshRigTimerDisplays();
@@ -1012,49 +1078,172 @@ function applyRigsList(rigs) {
     renderRaceRigs();
   }
   populateDriveTargetRigSelect();
+  syncSingleCtrlPanel();
   updateFloatingRacePanel();
 }
 
+function computeRigTimerDisplay(r) {
+  const t = (r && r.timer) || {};
+  if (!t.active) {
+    return { active: false, mode: 'countdown', paused: false, expired: false, boxClass: '', clockText: '--:--', shortTag: '' };
+  }
+  if (t.mode === 'unlimited') {
+    let elapsed = Number(t.elapsedSeconds || 0);
+    if (!t.paused && t.startedAt) {
+      elapsed = Math.max(elapsed, Math.floor((Date.now() - Date.parse(t.startedAt)) / 1000));
+    }
+    const txt = `∞ ${formatCountdown(elapsed)}${t.paused ? ' (暫停)' : ''}`;
+    return { active: true, mode: 'unlimited', paused: Boolean(t.paused), expired: false, boxClass: 'timer-unlimited', clockText: txt, shortTag: txt };
+  }
+  let rem = Number(t.remainingSeconds || 0);
+  if (!t.paused && !t.expired && t.endAt) {
+    rem = Math.max(0, Math.ceil((Date.parse(t.endAt) - Date.now()) / 1000));
+  }
+  const expired = Boolean(t.expired || rem <= 0);
+  const boxClass = expired ? 'timer-expired' : (rem <= 300 ? 'timer-warn' : '');
+  const clockText = expired ? '⏰ 時間到' : `${formatCountdown(rem)}${t.paused ? ' (暫停)' : ''}`;
+  return { active: true, mode: 'countdown', paused: Boolean(t.paused), expired, boxClass, clockText, shortTag: expired ? '⏰ 到時' : `⏱ ${formatCountdown(rem)}` };
+}
+
 function populateDriveTargetRigSelect() {
-  const sel = $('driveTargetRig');
-  if (!sel) return;
-  const prev = sel.value;
+  const dockSel = $('driveTargetRig');
+  const topSel = $('driveCtrlRigSelect');
   const onlineRigs = (state.rigs || []).filter((r) => r.online);
-  if (!onlineRigs.length) {
-    sel.innerHTML = '<option value="__LOCAL__">🖥️ 主控本機</option>';
-    sel.value = '__LOCAL__';
+  let optsHtml = '<option value="__LOCAL__">🖥️ 主控本機</option>';
+  if (onlineRigs.length) {
+    const opts = onlineRigs.map((r) => {
+      const icon = r.isLocal ? '🖥️' : '🏎️';
+      const stateTag = r.inGame ? ' · 遊戲中' : '';
+      return `<option value="${escapeHtml(r.rigId)}">${icon} ${escapeHtml(r.name)}${stateTag}</option>`;
+    });
+    if (onlineRigs.length >= 2) {
+      opts.push(`<option value="__ALL__">📡 全部在線機台 (${onlineRigs.length} 台)</option>`);
+    }
+    optsHtml = opts.join('');
+  }
+  const prev = (dockSel && dockSel.value) || (topSel && topSel.value) || '';
+  let chosen = '__LOCAL__';
+  if (onlineRigs.length) {
+    const validValues = new Set([...onlineRigs.map((r) => r.rigId), ...(onlineRigs.length >= 2 ? ['__ALL__'] : [])]);
+    if (prev && validValues.has(prev)) {
+      chosen = prev;
+    } else {
+      const localRig = onlineRigs.find((r) => r.isLocal);
+      chosen = localRig ? localRig.rigId : onlineRigs[0].rigId;
+    }
+  }
+  [dockSel, topSel].forEach((sel) => {
+    if (!sel) return;
+    sel.innerHTML = optsHtml;
+    sel.value = chosen;
+  });
+}
+
+function getSelectedSingleCtrlRig() {
+  const val = ($('driveTargetRig') && $('driveTargetRig').value) || ($('driveCtrlRigSelect') && $('driveCtrlRigSelect').value) || '__LOCAL__';
+  if (val === '__ALL__') return { mode: 'all', rig: null };
+  const onlineRigs = (state.rigs || []).filter((r) => r.online);
+  const rig = onlineRigs.find((r) => r.rigId === val) || onlineRigs.find((r) => r.isLocal) || null;
+  return { mode: 'single', rig };
+}
+
+function syncSingleCtrlPanel() {
+  const sec = $('singleCtrlSection');
+  if (!sec) return;
+  const { mode, rig } = getSelectedSingleCtrlRig();
+  const statusBadge = $('driveCtrlStatusBadge');
+  const timerBadge = $('driveCtrlTimerBadge');
+  const nameInp = $('driveCtrlPlayerName');
+  const renameBtn = $('btnDriveCtrlRename');
+  const profSel = $('driveCtrlProfile');
+  const pauseBtn = $('btnDriveCtrlPause');
+  const clearBtn = $('btnDriveCtrlClearTimer');
+  const autoKillCb = $('driveCtrlAutoKill');
+
+  if (profSel && state.rigProfiles.length) {
+    const prevP = profSel.value;
+    profSel.innerHTML = '<option value="">-- 選擇難度預設 --</option>' +
+      state.rigProfiles.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.shortName)}（${escapeHtml(p.name.replace(/^.*\((.*)\)$/, '$1'))}）</option>`).join('');
+    if (rig) {
+      const assign = state.rigAssignments[rig.rigId] || {};
+      profSel.value = assign.profileId || rig.activeProfile || '';
+    } else if (prevP) {
+      profSel.value = prevP;
+    }
+  }
+
+  if (mode === 'all') {
+    const count = (state.rigs || []).filter((r) => r.online).length;
+    if (statusBadge) { statusBadge.textContent = `📡 全體在線 (${count} 台)`; statusBadge.className = 'badge info'; }
+    if (timerBadge) { timerBadge.textContent = '全體同步模式'; timerBadge.className = 'badge'; }
+    if (nameInp) { nameInp.value = ''; nameInp.disabled = true; nameInp.placeholder = '全體模式保留各機台原有名稱'; }
+    if (renameBtn) renameBtn.disabled = true;
+    if (pauseBtn) pauseBtn.style.display = 'none';
+    if (clearBtn) clearBtn.style.display = 'none';
     return;
   }
-  const opts = onlineRigs.map((r) => {
-    const icon = r.isLocal ? '🖥️' : '🏎️';
-    const stateTag = r.inGame ? ' · 遊戲中' : '';
-    return `<option value="${escapeHtml(r.rigId)}">${icon} ${escapeHtml(r.name)}${stateTag}</option>`;
-  });
-  if (onlineRigs.length >= 2) {
-    opts.push(`<option value="__ALL__">📡 全部在線機台 (${onlineRigs.length} 台)</option>`);
+
+  if (nameInp) {
+    nameInp.disabled = false;
+    nameInp.placeholder = '車手顯示名稱';
+    if (rig && document.activeElement !== nameInp) {
+      const assign = state.rigAssignments[rig.rigId] || {};
+      nameInp.value = assign.playerName || rig.playerName || rig.name || '';
+    }
   }
-  sel.innerHTML = opts.join('');
-  if (prev && [...sel.options].some((o) => o.value === prev)) {
-    sel.value = prev;
-  } else {
-    const localRig = onlineRigs.find((r) => r.isLocal);
-    sel.value = localRig ? localRig.rigId : onlineRigs[0].rigId;
+  if (renameBtn) renameBtn.disabled = !rig;
+
+  if (!rig) {
+    if (statusBadge) { statusBadge.textContent = '○ 主控本機'; statusBadge.className = 'badge'; }
+    if (timerBadge) { timerBadge.textContent = '⏱ 未計時'; timerBadge.className = 'badge'; }
+    return;
+  }
+
+  if (statusBadge) {
+    statusBadge.textContent = rig.inGame ? `● ${rig.name} · 遊戲中` : `○ ${rig.name} · 待機中`;
+    statusBadge.className = rig.inGame ? 'badge live' : 'badge demo';
+  }
+  const td = computeRigTimerDisplay(rig);
+  if (timerBadge) {
+    if (!td.active) {
+      timerBadge.textContent = '⏱ 未計時';
+      timerBadge.className = 'badge';
+    } else {
+      timerBadge.textContent = td.mode === 'unlimited' ? td.clockText : `⏱ ${td.clockText}`;
+      timerBadge.className = td.expired ? 'badge' : (td.mode === 'unlimited' ? 'badge info' : 'badge live');
+    }
+  }
+  const t = rig.timer || {};
+  if (pauseBtn) {
+    pauseBtn.style.display = td.active ? 'inline-flex' : 'none';
+    pauseBtn.textContent = td.paused ? '繼續' : '暫停';
+  }
+  if (clearBtn) clearBtn.style.display = td.active ? 'inline-flex' : 'none';
+  if (autoKillCb) {
+    autoKillCb.checked = Boolean(t.autoKill);
+    autoKillCb.disabled = td.mode === 'unlimited';
   }
 }
 
 function refreshRigTimerDisplays() {
   for (const r of state.rigs || []) {
-    const t = r.timer || {};
-    let rem = Number(t.remainingSeconds || 0);
-    if (t.active && !t.paused && !t.expired && t.endAt) {
-      rem = Math.max(0, Math.ceil((Date.parse(t.endAt) - Date.now()) / 1000));
-    }
+    const td = computeRigTimerDisplay(r);
     const clockEls = document.querySelectorAll(`[data-rig-timer-clock="${CSS.escape(r.rigId)}"]`);
     clockEls.forEach((el) => {
-      if (!t.active) el.textContent = '--:--';
-      else if (t.expired || rem <= 0) el.textContent = '⏰ 時間到';
-      else el.textContent = `${formatCountdown(rem)}${t.paused ? ' (暫停)' : ''}`;
+      el.textContent = td.clockText;
     });
+  }
+  syncSingleCtrlPanel();
+  const rigSel = $('floatingRigSelect');
+  if (rigSel && rigSel.options.length) {
+    for (const opt of rigSel.options) {
+      const r = (state.rigs || []).find((x) => x.rigId === opt.value);
+      if (!r) continue;
+      const td = computeRigTimerDisplay(r);
+      const carPart = r.lastSession && r.lastSession.carId ? ` · ${r.lastSession.carId}` : '';
+      const timePart = td.active ? ` [${td.shortTag}]` : '';
+      opt.textContent = `${r.name} (${r.inGame ? '遊戲中' : '待機'}${carPart})${timePart}`;
+    }
   }
 }
 
@@ -1065,6 +1254,7 @@ function populateRigProfilesDropdown() {
   sel.innerHTML = '<option value="">選擇駕駛難度預設...</option>' +
     state.rigProfiles.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
   if (prev && state.rigProfiles.some((p) => p.id === prev)) sel.value = prev;
+  syncSingleCtrlPanel();
 }
 
 function formatCountdown(totalSec) {
@@ -1231,17 +1421,10 @@ function renderRigs() {
     const profileOptionsHtml = '<option value="">-- 選擇駕駛難度預設 --</option>' +
       (state.rigProfiles || []).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
     const activeProfObj = (state.rigProfiles || []).find((p) => p.id === r.activeProfile);
-    const activeProfLabel = activeProfObj ? activeProfObj.shortName : (r.activeProfile === 'custom' ? '自訂設定' : '未套用');
+    const activeProfLabel = activeProfObj ? activeProfObj.shortName : (r.activeProfile === 'custom' ? '自訂設定' : '預設');
 
     const t = r.timer || {};
-    let remSec = Number(t.remainingSeconds || 0);
-    if (t.active && !t.paused && !t.expired && t.endAt) {
-      remSec = Math.max(0, Math.ceil((Date.parse(t.endAt) - Date.now()) / 1000));
-    }
-    const timerClass = !t.active ? '' : ((t.expired || remSec <= 0) ? 'timer-expired' : (remSec <= 300 ? 'timer-warn' : ''));
-    const timerClockText = !t.active
-      ? '--:--'
-      : ((t.expired || remSec <= 0) ? '⏰ 時間到' : `${formatCountdown(remSec)}${t.paused ? ' (暫停)' : ''}`);
+    const td = computeRigTimerDisplay(r);
 
     return `
       <div class="rig-card ${checked ? 'selected' : ''} ${r.online ? '' : 'offline'}" data-rig-card="${escapeHtml(r.rigId)}">
@@ -1253,44 +1436,55 @@ function renderRigs() {
           ${statusBadge}
         </div>
         <div class="rig-meta">
-          IP：${escapeHtml(r.ip || '未知')} · GUID：${escapeHtml(r.steamGuid || '未偵測')}<br />
-          遊戲名稱：<strong>${escapeHtml(r.playerName || r.name)}</strong> · 難度預設：<strong>${escapeHtml(activeProfLabel)}</strong><br />
-          本機資產：${r.trackCount} 賽道 / ${r.carCount} 車輛
-          ${r.lastSession ? `<br />最近派發：${escapeHtml(r.lastSession.mode)} · ${escapeHtml(r.lastSession.carId || '')}` : ''}
+          車手：<strong>${escapeHtml(r.playerName || r.name)}</strong> · 難度：<strong>${escapeHtml(activeProfLabel)}</strong> · ${r.trackCount} 賽道 / ${r.carCount} 車輛
         </div>
         <div class="rig-assign">
-          <div class="rig-inline-row">
-            <input class="input" data-rig-player="${escapeHtml(r.rigId)}" value="${escapeHtml(assign.playerName || r.playerName || r.name)}" placeholder="遊戲內顯示使用者名稱" />
-            <button type="button" class="btn btn-sm btn-gold" data-rig-rename="${escapeHtml(r.rigId)}" title="立即更改此機台遊戲顯示名稱並持久化儲存">💾 改名</button>
-          </div>
-          <div class="rig-inline-row">
-            <select class="select" data-rig-profile="${escapeHtml(r.rigId)}">${profileOptionsHtml}</select>
-            <button type="button" class="btn btn-sm" data-rig-apply-profile="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'} title="立即遠端套用此機台的駕駛輔助難度（保留本機方向盤與 FFB 設定不動）">套用</button>
-          </div>
           <select class="select" data-rig-car="${escapeHtml(r.rigId)}">${carOptionsHtml}</select>
-          <select class="select" data-rig-skin="${escapeHtml(r.rigId)}">${skinOptionsHtml}</select>
         </div>
-        <div class="rig-timer-box ${timerClass}">
+        <div class="rig-timer-box ${td.boxClass}">
           <div class="rig-timer-head">
-            <span style="font-size:12px;font-weight:700;color:var(--muted);">⏱ 體驗倒數計時</span>
-            <span class="rig-timer-clock" data-rig-timer-clock="${escapeHtml(r.rigId)}">${timerClockText}</span>
+            <span style="font-size:12px;font-weight:700;color:var(--muted);">⏱ 體驗計時</span>
+            <span class="rig-timer-clock" data-rig-timer-clock="${escapeHtml(r.rigId)}">${td.clockText}</span>
           </div>
           <div class="rig-timer-btns">
+            <button type="button" class="btn btn-sm" data-timer-start="${escapeHtml(r.rigId)}" data-timer-min="10">10分</button>
             <button type="button" class="btn btn-sm" data-timer-start="${escapeHtml(r.rigId)}" data-timer-min="15">15分</button>
             <button type="button" class="btn btn-sm" data-timer-start="${escapeHtml(r.rigId)}" data-timer-min="30">30分</button>
             <button type="button" class="btn btn-sm" data-timer-start="${escapeHtml(r.rigId)}" data-timer-min="60">60分</button>
+            <button type="button" class="btn btn-sm btn-info" data-timer-unlimited="${escapeHtml(r.rigId)}">∞ 無限</button>
             <button type="button" class="btn btn-sm btn-ok" data-timer-add="${escapeHtml(r.rigId)}" data-timer-min="15">+15分</button>
             ${t.active ? `<button type="button" class="btn btn-sm" data-timer-pause="${escapeHtml(r.rigId)}" data-timer-paused="${t.paused ? '1' : '0'}">${t.paused ? '繼續' : '暫停'}</button>` : ''}
             ${t.active ? `<button type="button" class="btn btn-sm btn-danger" data-timer-clear="${escapeHtml(r.rigId)}">清除</button>` : ''}
           </div>
+          ${td.mode !== 'unlimited' ? `
           <label class="rig-timer-opt">
             <span>時間到自動關閉此機台遊戲</span>
             <input type="checkbox" data-timer-autokill="${escapeHtml(r.rigId)}" ${t.autoKill ? 'checked' : ''} />
-          </label>
+          </label>` : ''}
         </div>
+        <details class="rig-mini-drawer">
+          <summary>⚙ 更多設定（改名 / 難度 / 塗裝 / 維護）</summary>
+          <div class="rig-mini-drawer-body">
+            <div class="rig-inline-row">
+              <input class="input" data-rig-player="${escapeHtml(r.rigId)}" value="${escapeHtml(assign.playerName || r.playerName || r.name)}" placeholder="遊戲內顯示使用者名稱" />
+              <button type="button" class="btn btn-sm btn-gold" data-rig-rename="${escapeHtml(r.rigId)}">💾 改名</button>
+            </div>
+            <div class="rig-inline-row">
+              <select class="select" data-rig-profile="${escapeHtml(r.rigId)}">${profileOptionsHtml}</select>
+              <button type="button" class="btn btn-sm" data-rig-apply-profile="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'}>套用</button>
+            </div>
+            <select class="select" data-rig-skin="${escapeHtml(r.rigId)}">${skinOptionsHtml}</select>
+            <div class="rig-meta" style="font-size:11.5px;">
+              IP：${escapeHtml(r.ip || '未知')} · GUID：${escapeHtml(r.steamGuid || '未偵測')}
+              ${r.lastSession ? `<br />最近派發：${escapeHtml(r.lastSession.mode)} · ${escapeHtml(r.lastSession.carId || '')}` : ''}
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-sm" data-rig-rescan="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'}>重掃資產</button>
+              ${!r.isLocal ? `<button class="btn btn-sm btn-ok" data-rig-update="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'} title="遠端 git pull 並自動重啟分機 Agent">遠端更新</button>` : ''}
+            </div>
+          </div>
+        </details>
         <div class="rig-actions">
-          <button class="btn btn-sm" data-rig-rescan="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'}>重掃資產</button>
-          ${!r.isLocal ? `<button class="btn btn-sm btn-ok" data-rig-update="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'} title="遠端 git pull 並自動重啟分機 Agent">遠端更新</button>` : ''}
           <button class="btn btn-sm btn-danger" data-rig-kill="${escapeHtml(r.rigId)}" ${r.online ? '' : 'disabled'}>強制關閉遊戲</button>
         </div>
       </div>
@@ -1359,6 +1553,11 @@ function renderRigs() {
       const id = btn.dataset.timerStart;
       const ak = grid.querySelector(`[data-timer-autokill="${CSS.escape(id)}"]`);
       sendRigTimer(id, { action: 'start', minutes: Number(btn.dataset.timerMin) || 30, autoKill: Boolean(ak && ak.checked) });
+    });
+  });
+  grid.querySelectorAll('[data-timer-unlimited]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sendRigTimer(btn.dataset.timerUnlimited, { action: 'unlimited' });
     });
   });
   grid.querySelectorAll('[data-timer-add]').forEach((btn) => {
@@ -2017,6 +2216,10 @@ function renderRaceRigs() {
     const profileOptionsHtml = '<option value="">-- 駕駛難度 (不變更) --</option>' +
       (state.rigProfiles || []).map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.shortName)}</option>`).join('');
 
+    const bopSummary = (Number(assign.ballast || 0) > 0 || Number(assign.restrictor || 0) > 0)
+      ? ` · 配重+${Number(assign.ballast || 0)}kg / 限-${Number(assign.restrictor || 0)}%`
+      : '';
+
     return `
       <div class="rig-card ${checked ? 'selected' : ''} ${r.online ? '' : 'offline'}">
         <div class="rig-head">
@@ -2027,26 +2230,31 @@ function renderRaceRigs() {
           ${statusBadge}
         </div>
         <div class="rig-meta">
-          IP：${escapeHtml(r.ip || '未知')} · 資產：${r.trackCount} 賽道 / ${r.carCount} 車輛
+          車手：<strong>${escapeHtml(assign.playerName || r.playerName || r.name)}</strong>${escapeHtml(bopSummary)}
         </div>
         <div class="rig-assign">
-          <div class="rig-inline-row">
-            <input class="input" data-rc-rig-player="${escapeHtml(r.rigId)}" value="${escapeHtml(assign.playerName || r.playerName || r.name)}" placeholder="遊戲內車手顯示名稱" />
-            <button type="button" class="btn btn-sm" data-rc-rig-rename="${escapeHtml(r.rigId)}" title="立即持久化更改此機台遊戲顯示名稱">💾 改名</button>
-          </div>
           <select class="select" data-rc-rig-car="${escapeHtml(r.rigId)}" ${visibleCars.length ? '' : 'disabled'}>${carOptionsHtml}</select>
-          <select class="select" data-rc-rig-skin="${escapeHtml(r.rigId)}" ${visibleCars.length ? '' : 'disabled'}>${skinOptionsHtml}</select>
-          <select class="select" data-rc-rig-profile="${escapeHtml(r.rigId)}" title="進房時自動套用此機台駕駛輔助難度（不動方向盤與 FFB）">${profileOptionsHtml}</select>
-          <div class="rig-bop-row">
-            <label class="rig-bop-cell">
-              <span>配重kg</span>
-              <input class="input" type="number" min="0" max="250" step="5" data-rc-rig-ballast="${escapeHtml(r.rigId)}" value="${Number(assign.ballast || 0)}" title="幫高手增加配重 (0~250 kg)" />
-            </label>
-            <label class="rig-bop-cell">
-              <span>限馬力%</span>
-              <input class="input" type="number" min="0" max="100" step="5" data-rc-rig-restrictor="${escapeHtml(r.rigId)}" value="${Number(assign.restrictor || 0)}" title="進氣限制百分比 (0~100%)" />
-            </label>
-          </div>
+          <details class="rig-mini-drawer">
+            <summary>⚙ 改名 / 塗裝 / 難度 / 高手配重</summary>
+            <div class="rig-mini-drawer-body">
+              <div class="rig-inline-row">
+                <input class="input" data-rc-rig-player="${escapeHtml(r.rigId)}" value="${escapeHtml(assign.playerName || r.playerName || r.name)}" placeholder="遊戲內車手顯示名稱" />
+                <button type="button" class="btn btn-sm" data-rc-rig-rename="${escapeHtml(r.rigId)}">💾 改名</button>
+              </div>
+              <select class="select" data-rc-rig-skin="${escapeHtml(r.rigId)}" ${visibleCars.length ? '' : 'disabled'}>${skinOptionsHtml}</select>
+              <select class="select" data-rc-rig-profile="${escapeHtml(r.rigId)}">${profileOptionsHtml}</select>
+              <div class="rig-bop-row">
+                <label class="rig-bop-cell">
+                  <span>配重kg</span>
+                  <input class="input" type="number" min="0" max="250" step="5" data-rc-rig-ballast="${escapeHtml(r.rigId)}" value="${Number(assign.ballast || 0)}" />
+                </label>
+                <label class="rig-bop-cell">
+                  <span>限馬力%</span>
+                  <input class="input" type="number" min="0" max="100" step="5" data-rc-rig-restrictor="${escapeHtml(r.rigId)}" value="${Number(assign.restrictor || 0)}" />
+                </label>
+              </div>
+            </div>
+          </details>
         </div>
         <div class="rig-actions">
           <button class="btn btn-sm btn-ok" data-rc-rig-join="${escapeHtml(r.rigId)}" ${r.online && raceRunning && visibleCars.length ? '' : 'disabled'} title="${raceRunning ? '立即派發此機台加入目前房間' : '請先啟動伺服器'}">＋ 加入房間</button>
@@ -2369,22 +2577,26 @@ function updateFloatingRacePanel() {
   if (!panel) return;
   const race = state.raceState;
   const raceRunning = Boolean(race && race.running);
-  const inGameRigs = (state.rigs || []).filter((r) => r.online && r.inGame);
   const onlineRigs = (state.rigs || []).filter((r) => r.online);
+  const inGameRigs = onlineRigs.filter((r) => r.inGame);
+  const timerRigs = onlineRigs.filter((r) => r.timer && r.timer.active);
 
-  const shouldShow = raceRunning || inGameRigs.length > 0;
+  const shouldShow = raceRunning || inGameRigs.length > 0 || timerRigs.length > 0;
   panel.classList.toggle('active', shouldShow);
   if (!shouldShow) return;
 
   const titleEl = $('floatingRcTitle');
+  const goBtn = $('btnFloatingGoRace');
   if (raceRunning) {
     const sName = (race.session && race.session.name) || '開房中';
     titleEl.textContent = `● 賽控浮動面板 · ${sName} (${race.connectedCount || 0} 車在線 / ${inGameRigs.length} 機遊戲中)`;
+    if (goBtn) goBtn.textContent = '前往賽控頁';
   } else {
-    titleEl.textContent = `● 遊戲進行中 · ${inGameRigs.length} 台機台 IN-GAME`;
+    titleEl.textContent = `● 單機即時控制 · ${inGameRigs.length} 台遊戲中 / ${timerRigs.length} 台計時中`;
+    if (goBtn) goBtn.textContent = '前往單機控台';
   }
 
-  // Server row visibility
+  // Server row visibility (only when multiplayer server is running)
   const srvRow = $('floatingRcServerRow');
   if (srvRow) srvRow.style.display = raceRunning ? 'flex' : 'none';
 
@@ -2399,15 +2611,67 @@ function updateFloatingRacePanel() {
     if (activeCars.some((c) => String(c.carId) === prevCar)) carSel.value = prevCar;
   }
 
-  // Populate rig dropdown for 1-tap single rig kill
+  // Populate rig dropdown for single-rig timer / relaunch / kill
   const rigSel = $('floatingRigSelect');
   if (rigSel) {
     const prevRig = rigSel.value;
-    const list = inGameRigs.length ? inGameRigs : onlineRigs;
+    const activeSet = new Set([...inGameRigs.map((r) => r.rigId), ...timerRigs.map((r) => r.rigId)]);
+    const list = activeSet.size ? onlineRigs.filter((r) => activeSet.has(r.rigId)) : onlineRigs;
     rigSel.innerHTML = list.length
-      ? list.map((r) => `<option value="${escapeHtml(r.rigId)}">${escapeHtml(r.name)} (${r.inGame ? '遊戲中' : '待機'})</option>`).join('')
+      ? list.map((r) => {
+          const td = computeRigTimerDisplay(r);
+          const carPart = r.lastSession && r.lastSession.carId ? ` · ${r.lastSession.carId}` : '';
+          const timePart = td.active ? ` [${td.shortTag}]` : '';
+          return `<option value="${escapeHtml(r.rigId)}">${escapeHtml(r.name)} (${r.inGame ? '遊戲中' : '待機'}${escapeHtml(carPart)})${escapeHtml(timePart)}</option>`;
+        }).join('')
       : '<option value="">無在線機台</option>';
     if (list.some((r) => r.rigId === prevRig)) rigSel.value = prevRig;
+  }
+}
+
+async function relaunchRigSingle(rigId) {
+  const rig = (state.rigs || []).find((r) => r.rigId === rigId && r.online);
+  if (!rig) return showToast('請先選擇在線機台');
+  const assign = state.rigAssignments[rigId] || {};
+  const last = rig.lastSession || {};
+  const trackId = (state.selectedTrack && state.selectedTrack.id) || last.trackId || '';
+  const trackConfig = state.selectedTrack ? (state.selectedTrack.config || '') : (last.trackConfig || '');
+  const carId = (state.selectedCar && state.selectedCar.id) || assign.carId || last.carId || '';
+  const skinId = (state.selectedCar ? state.selectedSkin : '') || assign.skinId || last.skinId || '';
+  if (!trackId || !carId) {
+    switchTab('drive');
+    return showToast('請先在「單機駕駛」頁挑選賽道與車輛，再點重開單機！');
+  }
+  const wfxType = $('envWeatherFxType') ? $('envWeatherFxType').value : '';
+  try {
+    showToast(`正在為「${rig.name}」啟動 / 重開單機遊戲...`);
+    const res = await api('/api/rigs/launch-single', {
+      method: 'POST',
+      body: JSON.stringify({
+        trackId,
+        trackConfig,
+        sessionMode: $('sessionMode') ? $('sessionMode').value : 'practice',
+        trackGrip: $('envTrackGrip') ? $('envTrackGrip').value : 'optimum',
+        weather: ($('envStockWeather') && $('envStockWeather').value) || '3_clear',
+        weatherFxType: wfxType !== '' ? Number(wfxType) : '',
+        time: ($('envTime') && $('envTime').value) || '13:00',
+        timeMult: Number($('envTimeMult') ? $('envTimeMult').value : 1) || 1,
+        ambientTemp: Number($('envAmbientTemp') ? $('envAmbientTemp').value : 26),
+        roadTemp: Number($('envRoadTemp') ? $('envRoadTemp').value : 32),
+        autoDrive: $('envAutoDrive') ? $('envAutoDrive').checked : true,
+        assignments: [{
+          rigId,
+          carId,
+          skinId,
+          playerName: assign.playerName || rig.playerName || rig.name,
+          profileId: assign.profileId || ''
+        }]
+      })
+    });
+    const r = res.results && res.results[0];
+    showToast(r && r.ok ? `✓ 已為「${rig.name}」啟動單機駕駛！` : (r ? r.error : '啟動失敗'));
+  } catch (err) {
+    showToast(`重開單機失敗：${err.message}`);
   }
 }
 
@@ -3123,7 +3387,10 @@ function bindEvents() {
     const collapsed = p.classList.toggle('collapsed');
     $('btnFloatingToggle').textContent = collapsed ? '展開' : '收合';
   });
-  $('btnFloatingGoRace').addEventListener('click', () => switchTab('race'));
+  $('btnFloatingGoRace').addEventListener('click', () => {
+    const raceRunning = Boolean(state.raceState && state.raceState.running);
+    switchTab(raceRunning ? 'race' : 'drive');
+  });
   $('btnFloatingStartLights').addEventListener('click', () => {
     const waitTime = Number($('rcQuickLightsSec') ? $('rcQuickLightsSec').value : 10) || 10;
     sendRaceCommand({ action: 'start_race_lights', waitTime });
@@ -3135,6 +3402,21 @@ function bindEvents() {
   });
   $('btnFloatingNext').addEventListener('click', () => sendRaceCommand({ action: 'next_session' }));
   $('btnFloatingRestart').addEventListener('click', () => sendRaceCommand({ action: 'restart_session' }));
+  if ($('btnFloatingRelaunchSingle')) {
+    $('btnFloatingRelaunchSingle').addEventListener('click', () => {
+      const rigId = $('floatingRigSelect').value;
+      if (!rigId) return showToast('請先選擇機台');
+      relaunchRigSingle(rigId);
+    });
+  }
+  if ($('btnFloatingAdd15m')) {
+    $('btnFloatingAdd15m').addEventListener('click', () => {
+      const rigId = $('floatingRigSelect').value;
+      if (!rigId) return showToast('請先選擇機台');
+      sendRigTimer(rigId, { action: 'add', addMinutes: 15 });
+      showToast('已為機台加時 +15 分鐘！');
+    });
+  }
   $('btnFloatingKillRig').addEventListener('click', async () => {
     const rigId = $('floatingRigSelect').value;
     if (!rigId) return showToast('請先選擇機台');
@@ -3145,10 +3427,144 @@ function bindEvents() {
       showToast(err.message);
     }
   });
-  $('btnFloatingStopAll').addEventListener('click', () => {
-    if (!window.confirm('確定要停止賽事伺服器並強制關閉所有線上機台的遊戲嗎？')) return;
-    stopRaceServer(true);
+  $('btnFloatingStopAll').addEventListener('click', async () => {
+    const raceRunning = Boolean(state.raceState && state.raceState.running);
+    if (raceRunning) {
+      if (!window.confirm('確定要停止賽事伺服器並強制關閉所有線上機台的遊戲嗎？')) return;
+      stopRaceServer(true);
+    } else {
+      if (!window.confirm('確定要強制關閉所有線上機台的單機遊戲嗎？')) return;
+      try {
+        await api('/api/rigs/kill', { method: 'POST', body: JSON.stringify({ all: true }) });
+        showToast('已送出全體強制關閉遊戲指令');
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
   });
+
+  // Single-Player Quick Control Bar events
+  if ($('driveCtrlRigSelect')) {
+    $('driveCtrlRigSelect').addEventListener('change', (e) => {
+      if ($('driveTargetRig')) $('driveTargetRig').value = e.target.value;
+      syncSingleCtrlPanel();
+    });
+  }
+  if ($('driveTargetRig')) {
+    $('driveTargetRig').addEventListener('change', (e) => {
+      if ($('driveCtrlRigSelect')) $('driveCtrlRigSelect').value = e.target.value;
+      syncSingleCtrlPanel();
+    });
+  }
+  if ($('driveCtrlPlayerName')) {
+    $('driveCtrlPlayerName').addEventListener('input', (e) => {
+      const { rig } = getSelectedSingleCtrlRig();
+      if (rig) state.rigAssignments[rig.rigId] = { ...(state.rigAssignments[rig.rigId] || {}), playerName: e.target.value };
+    });
+    $('driveCtrlPlayerName').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const { rig } = getSelectedSingleCtrlRig();
+        if (rig) renameRigPlayer(rig.rigId, e.target.value);
+      }
+    });
+  }
+  if ($('btnDriveCtrlRename')) {
+    $('btnDriveCtrlRename').addEventListener('click', () => {
+      const { rig } = getSelectedSingleCtrlRig();
+      if (!rig) return showToast('請先選擇單一在線機台');
+      renameRigPlayer(rig.rigId, $('driveCtrlPlayerName').value);
+    });
+  }
+  if ($('driveCtrlProfile')) {
+    $('driveCtrlProfile').addEventListener('change', (e) => {
+      const { mode, rig } = getSelectedSingleCtrlRig();
+      if (mode === 'single' && rig) {
+        state.rigAssignments[rig.rigId] = { ...(state.rigAssignments[rig.rigId] || {}), profileId: e.target.value };
+      }
+    });
+  }
+  if ($('btnDriveCtrlApplyProfile')) {
+    $('btnDriveCtrlApplyProfile').addEventListener('click', () => {
+      const profId = $('driveCtrlProfile').value;
+      const { mode, rig } = getSelectedSingleCtrlRig();
+      if (mode === 'all') applyProfileToRigs([], profId, true);
+      else if (rig) applyProfileToRigs([rig.rigId], profId, false);
+      else showToast('目前尚無連線機台');
+    });
+  }
+  document.querySelectorAll('[data-dctrl-min]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const { mode, rig } = getSelectedSingleCtrlRig();
+      const mins = Number(btn.dataset.dctrlMin) || 30;
+      const autoKill = Boolean($('driveCtrlAutoKill') && $('driveCtrlAutoKill').checked);
+      if (mode === 'all') {
+        (state.rigs || []).filter((r) => r.online).forEach((r) => sendRigTimer(r.rigId, { action: 'start', minutes: mins, autoKill }));
+        showToast(`已為全部在線機台開啟 ${mins} 分鐘倒數！`);
+      } else if (rig) {
+        sendRigTimer(rig.rigId, { action: 'start', minutes: mins, autoKill });
+        showToast(`已為「${rig.name}」開啟 ${mins} 分鐘計時`);
+      }
+    });
+  });
+  if ($('btnDriveCtrlUnlimited')) {
+    $('btnDriveCtrlUnlimited').addEventListener('click', () => {
+      const { mode, rig } = getSelectedSingleCtrlRig();
+      if (mode === 'all') {
+        (state.rigs || []).filter((r) => r.online).forEach((r) => sendRigTimer(r.rigId, { action: 'unlimited' }));
+        showToast('已為全部在線機台開啟 ∞ 無限時間計時！');
+      } else if (rig) {
+        sendRigTimer(rig.rigId, { action: 'unlimited' });
+        showToast(`已為「${rig.name}」開啟 ∞ 無限時間計時`);
+      }
+    });
+  }
+  if ($('btnDriveCtrlAdd15')) {
+    $('btnDriveCtrlAdd15').addEventListener('click', () => {
+      const { mode, rig } = getSelectedSingleCtrlRig();
+      if (mode === 'all') {
+        (state.rigs || []).filter((r) => r.online).forEach((r) => sendRigTimer(r.rigId, { action: 'add', addMinutes: 15 }));
+        showToast('已為全部在線機台加時 +15 分鐘！');
+      } else if (rig) {
+        sendRigTimer(rig.rigId, { action: 'add', addMinutes: 15 });
+        showToast(`已為「${rig.name}」加時 +15 分鐘`);
+      }
+    });
+  }
+  if ($('btnDriveCtrlPause')) {
+    $('btnDriveCtrlPause').addEventListener('click', () => {
+      const { rig } = getSelectedSingleCtrlRig();
+      if (!rig || !rig.timer || !rig.timer.active) return;
+      sendRigTimer(rig.rigId, { action: rig.timer.paused ? 'resume' : 'pause' });
+    });
+  }
+  if ($('btnDriveCtrlClearTimer')) {
+    $('btnDriveCtrlClearTimer').addEventListener('click', () => {
+      const { rig } = getSelectedSingleCtrlRig();
+      if (rig) sendRigTimer(rig.rigId, { action: 'clear' });
+    });
+  }
+  if ($('driveCtrlAutoKill')) {
+    $('driveCtrlAutoKill').addEventListener('change', (e) => {
+      const { rig } = getSelectedSingleCtrlRig();
+      if (rig) sendRigTimer(rig.rigId, { action: 'toggle_autokill', autoKill: e.target.checked });
+    });
+  }
+  if ($('btnDriveCtrlRelaunch')) {
+    $('btnDriveCtrlRelaunch').addEventListener('click', () => {
+      const { mode, rig } = getSelectedSingleCtrlRig();
+      if (state.selectedTrack && state.selectedCar) {
+        launchSelected(false);
+      } else if (mode === 'single' && rig) {
+        relaunchRigSingle(rig.rigId);
+      } else {
+        showToast('請先於下方挑選賽道與車輛！');
+      }
+    });
+  }
+  if ($('btnDriveCtrlKill')) {
+    $('btnDriveCtrlKill').addEventListener('click', killRunningGame);
+  }
 
   // Stage 4: CSP Advanced Tweaks events
   document.querySelectorAll('[data-csp-preset]').forEach((btn) => {
@@ -3284,6 +3700,8 @@ function bindEvents() {
   $('modTypeFilter').addEventListener('change', renderModsList);
   $('modStatusFilter').addEventListener('change', renderModsList);
   $('btnRefreshMods').addEventListener('click', loadMods);
+  if ($('btnModUnifyMissing')) $('btnModUnifyMissing').addEventListener('click', () => unifyAllMods('missing'));
+  if ($('btnModUnifyOverwrite')) $('btnModUnifyOverwrite').addEventListener('click', () => unifyAllMods('overwrite_mods'));
 
   // Replays
   $('replaySearch').addEventListener('input', debounce(renderReplays));

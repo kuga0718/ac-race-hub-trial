@@ -46,29 +46,43 @@ class RigManager {
     if (!t) {
       return {
         active: false,
+        mode: 'countdown',
         paused: false,
         totalSeconds: 0,
         remainingSeconds: 0,
+        elapsedSeconds: 0,
         endAt: null,
+        startedAt: null,
         autoKill: false,
         warn5mSent: false,
         expired: false,
         customerLabel: ''
       };
     }
-    let remainingSeconds = t.remainingSeconds;
-    if (t.active && !t.paused && t.endAt) {
+    const mode = t.mode === 'unlimited' ? 'unlimited' : 'countdown';
+    let remainingSeconds = Number(t.remainingSeconds) || 0;
+    let elapsedSeconds = Number(t.accumulatedSeconds) || 0;
+    if (mode === 'unlimited') {
+      if (t.active && !t.paused && t.startedAt) {
+        elapsedSeconds += Math.max(0, Math.floor((Date.now() - t.startedAt) / 1000));
+      }
+      remainingSeconds = 0;
+    } else if (t.active && !t.paused && t.endAt) {
       remainingSeconds = Math.max(0, Math.ceil((t.endAt - Date.now()) / 1000));
+      elapsedSeconds = Math.max(0, (Number(t.totalSeconds) || 0) - remainingSeconds);
     }
     return {
       active: Boolean(t.active),
+      mode,
       paused: Boolean(t.paused),
       totalSeconds: Number(t.totalSeconds) || 0,
       remainingSeconds,
+      elapsedSeconds,
       endAt: t.endAt ? new Date(t.endAt).toISOString() : null,
-      autoKill: Boolean(t.autoKill),
+      startedAt: t.startedAt ? new Date(t.startedAt).toISOString() : null,
+      autoKill: mode === 'unlimited' ? false : Boolean(t.autoKill),
       warn5mSent: Boolean(t.warn5mSent),
-      expired: Boolean(t.expired),
+      expired: mode === 'unlimited' ? false : Boolean(t.expired),
       customerLabel: t.customerLabel || ''
     };
   }
@@ -86,12 +100,38 @@ class RigManager {
       return this._serializeTimer(rigId);
     }
 
+    if (action === 'unlimited' || opts.unlimited === true) {
+      this.sessionTimers.set(rigId, {
+        active: true,
+        mode: 'unlimited',
+        paused: false,
+        startedAt: Date.now(),
+        accumulatedSeconds: 0,
+        totalSeconds: 0,
+        remainingSeconds: 0,
+        endAt: null,
+        autoKill: false,
+        warn5mSent: true,
+        expired: false,
+        customerLabel: typeof opts.customerLabel === 'string' ? opts.customerLabel.trim().slice(0, 40) : ''
+      });
+      this.broadcastRigsUpdate();
+      return this._serializeTimer(rigId);
+    }
+
     if (action === 'pause') {
       if (!prev || !prev.active) throw new Error('此機台目前沒有進行中的計時器');
-      const rem = prev.paused ? prev.remainingSeconds : Math.max(0, Math.ceil((prev.endAt - Date.now()) / 1000));
-      prev.paused = true;
-      prev.remainingSeconds = rem;
-      prev.endAt = null;
+      if (!prev.paused) {
+        if (prev.mode === 'unlimited') {
+          const added = prev.startedAt ? Math.max(0, Math.floor((Date.now() - prev.startedAt) / 1000)) : 0;
+          prev.accumulatedSeconds = (Number(prev.accumulatedSeconds) || 0) + added;
+          prev.startedAt = null;
+        } else {
+          prev.remainingSeconds = Math.max(0, Math.ceil((prev.endAt - Date.now()) / 1000));
+          prev.endAt = null;
+        }
+        prev.paused = true;
+      }
       this.broadcastRigsUpdate();
       return this._serializeTimer(rigId);
     }
@@ -100,8 +140,12 @@ class RigManager {
       if (!prev || !prev.active) throw new Error('此機台目前沒有可恢復的計時器');
       if (prev.paused) {
         prev.paused = false;
-        prev.endAt = Date.now() + Math.max(1, prev.remainingSeconds) * 1000;
-        prev.expired = false;
+        if (prev.mode === 'unlimited') {
+          prev.startedAt = Date.now();
+        } else {
+          prev.endAt = Date.now() + Math.max(1, prev.remainingSeconds) * 1000;
+          prev.expired = false;
+        }
       }
       this.broadcastRigsUpdate();
       return this._serializeTimer(rigId);
@@ -110,7 +154,7 @@ class RigManager {
     if (action === 'add') {
       const addMins = Math.max(1, Math.min(240, Number(opts.addMinutes || opts.minutes || 15)));
       const addSec = Math.round(addMins * 60);
-      if (!prev || !prev.active) {
+      if (!prev || !prev.active || prev.mode === 'unlimited') {
         return this.setRigTimer(rigId, {
           action: 'start',
           minutes: addMins,
@@ -132,7 +176,7 @@ class RigManager {
     }
 
     if (action === 'toggle_autokill') {
-      if (prev) {
+      if (prev && prev.mode !== 'unlimited') {
         prev.autoKill = Boolean(opts.autoKill);
         this.broadcastRigsUpdate();
       }
@@ -144,7 +188,10 @@ class RigManager {
     const totalSeconds = Math.max(5, Math.min(12 * 3600, Math.round(rawSeconds || 1800)));
     const nextTimer = {
       active: true,
+      mode: 'countdown',
       paused: false,
+      startedAt: Date.now(),
+      accumulatedSeconds: 0,
       totalSeconds,
       remainingSeconds: totalSeconds,
       endAt: Date.now() + totalSeconds * 1000,
@@ -169,6 +216,7 @@ class RigManager {
       for (const [rigId, t] of this.sessionTimers.entries()) {
         if (!t.active || t.paused || t.expired) continue;
         hasRunning = true;
+        if (t.mode === 'unlimited') continue;
         const rem = Math.max(0, Math.ceil((t.endAt - now) / 1000));
         t.remainingSeconds = rem;
         const rig = this.rigs.get(rigId);

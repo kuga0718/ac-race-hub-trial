@@ -22,7 +22,7 @@ function findGitExecutable() {
 const { EventEmitter } = require('events');
 const { connectWebSocket } = require('./ws');
 const { scanAllAssets } = require('./scanner');
-const { installModArchive } = require('./mods');
+const { installModArchive, toggleMod, deleteMod } = require('./mods');
 const { applyRigDrivingProfile } = require('./presets');
 const {
   detectSteamGuid,
@@ -481,7 +481,9 @@ class RigAgent extends EventEmitter {
             throw lastErr || new Error('下載模組失敗');
           }
           try {
-            const installRes = installModArchive(this.acInstallDir, downloaded.tmpFile, filename);
+            const installRes = installModArchive(this.acInstallDir, downloaded.tmpFile, filename, {
+              cleanReplace: Boolean(payload.cleanReplace)
+            });
             this.assetCache = scanAllAssets(this.acInstallDir);
             const inv = toCompactInventory(this.assetCache);
             if (this.ws && this.ws.isOpen()) {
@@ -497,6 +499,51 @@ class RigAgent extends EventEmitter {
           } finally {
             try { fs.unlinkSync(downloaded.tmpFile); } catch {}
           }
+        }
+      } else if (action === 'toggle_mod') {
+        if (!this.acInstallDir) throw new Error('此機台尚未設定 Assetto Corsa 安裝路徑');
+        if (this.isLocal) {
+          result = { skippedLocal: true };
+        } else {
+          try {
+            const tRes = toggleMod(this.acInstallDir, payload.type, payload.id, Boolean(payload.enable));
+            this.assetCache = scanAllAssets(this.acInstallDir);
+            const inv = toCompactInventory(this.assetCache);
+            if (this.ws && this.ws.isOpen()) {
+              this.ws.sendJson({ type: 'inventory', rigId: this.rigId, assets: inv });
+            }
+            result = { ...tRes, trackCount: inv.tracks.length, carCount: inv.cars.length };
+          } catch (e) {
+            if (/找不到/.test(e.message)) {
+              this.assetCache = scanAllAssets(this.acInstallDir);
+              const inv = toCompactInventory(this.assetCache);
+              if (this.ws && this.ws.isOpen()) {
+                this.ws.sendJson({ type: 'inventory', rigId: this.rigId, assets: inv });
+              }
+              result = { ok: true, skippedNotFound: true, type: payload.type, id: payload.id, trackCount: inv.tracks.length, carCount: inv.cars.length };
+            } else {
+              throw e;
+            }
+          }
+        }
+      } else if (action === 'delete_mod') {
+        if (!this.acInstallDir) throw new Error('此機台尚未設定 Assetto Corsa 安裝路徑');
+        if (this.isLocal) {
+          result = { skippedLocal: true };
+        } else {
+          let deleted = false;
+          for (const isDis of [false, true]) {
+            try {
+              deleteMod(this.acInstallDir, payload.type, payload.id, isDis);
+              deleted = true;
+            } catch {}
+          }
+          this.assetCache = scanAllAssets(this.acInstallDir);
+          const inv = toCompactInventory(this.assetCache);
+          if (this.ws && this.ws.isOpen()) {
+            this.ws.sendJson({ type: 'inventory', rigId: this.rigId, assets: inv });
+          }
+          result = { ok: true, deleted, skippedNotFound: !deleted, type: payload.type, id: payload.id, trackCount: inv.tracks.length, carCount: inv.cars.length };
         }
       } else if (action === 'self_update') {
         if (this.dryRun) {
